@@ -42,6 +42,20 @@ local hooks = {}
 --     B360_STICKS = false     analog sticks off (the d-pad still works)
 --     B360_MOD_SPEEDUPS = false  leave out Balatro360's own patches to
 --                             Steamodded (mod_speedups.toml; read by lovely.cpp)
+--   original Xbox only (docs/OGX.md):
+--     B360_FORCE_1X = true    the 1x textures on other platforms too (always
+--                             on the original Xbox)
+--     B360_GC_MS = 1.0        Lua garbage collector time per frame (ms)
+--     B360_GC_CEILING_MB = 16 collect in full above this Lua heap (MB)
+--     B360_MEMORY_RESERVE = 8 (also on the 360, default 32 there) below this
+--                             many MB free, collect in full when the heap
+--                             has grown to twice what was live
+-- The original Xbox build (nxdk): 64 MB for everything.
+local function on_ogx()
+	local sys = love.system
+	return sys and sys.getOS and sys.getOS() == "Xbox (nxdk)" or false
+end
+
 local user_config
 local function config()
 	if user_config then return user_config end
@@ -211,6 +225,15 @@ end
 
 hooks["game"] = function()
 	if type(Game) ~= "table" or type(Game.init) ~= "function" then return end
+	-- Original Xbox: always the 1x textures. The 2x Jokers atlas alone is
+	-- 17 MB of pixels, and decoding it needs that much again for a moment.
+	if type(Game.set_render_settings) == "function" and (on_ogx() or config().B360_FORCE_1X == true) then
+		local orig = Game.set_render_settings
+		Game.set_render_settings = function(self, ...)
+			if self.SETTINGS and self.SETTINGS.GRAPHICS then self.SETTINGS.GRAPHICS.texture_scaling = 1 end
+			return orig(self, ...)
+		end
+	end
 	local orig_init = Game.init
 	Game.init = function(self, ...)
 		local r = orig_init(self, ...)
@@ -1020,12 +1043,20 @@ end
 -- (lua_alloc.cpp). Below B360_MEMORY_RESERVE MB free (32) with the heap at
 -- twice that, it collects in full, 10 s apart at most. On PC, B360_MEMORY_RESERVE set acts as if
 -- memory were always short, for testing.
+--
+-- The original Xbox always uses it (64 MB for everything, and a 733 MHz CPU):
+-- 1 ms a frame (B360_GC_MS), a full collection past 16 MB of Lua heap
+-- (B360_GC_CEILING_MB) and an 8 MB reserve. The first port measured ~1 ms a
+-- frame keeping the heap under 12 MB over long autoplay runs.
 local function install_gc_pace(cfg)
 	if type(nuGC) ~= "function" then return end
 	local graphics, timer = love.graphics, love.timer
 	local free_mb = graphics._b360_freeMemory
 	local trim = graphics._b360_trimLuaHeap
-	local reserve = type(cfg.B360_MEMORY_RESERVE) == "number" and cfg.B360_MEMORY_RESERVE or 32
+	local ogx = on_ogx()
+	local reserve = type(cfg.B360_MEMORY_RESERVE) == "number" and cfg.B360_MEMORY_RESERVE or (ogx and 8 or 32)
+	local base_budget = ogx and (tonumber(cfg.B360_GC_MS) or 1.0) / 1000 or nil
+	local ceiling = ogx and (tonumber(cfg.B360_GC_CEILING_MB) or 16) or nil
 	if not (free_mb and free_mb()) then
 		if type(cfg.B360_MEMORY_RESERVE) == "number" then
 			free_mb = function() return reserve / 2 end
@@ -1040,8 +1071,8 @@ local function install_gc_pace(cfg)
 		if trim then trimmed = trimmed + trim() end
 	end
 	nuGC = function(time_budget, memory_ceiling, disable_otherwise)
-		time_budget = time_budget or 3e-4
-		memory_ceiling = memory_ceiling or 300
+		time_budget = base_budget or time_budget or 3e-4
+		memory_ceiling = ceiling or memory_ceiling or 300
 		frames = frames + 1
 		if frames % 15 == 1 then mb = free_mb() end
 		local kb = collectgarbage("count")
@@ -1119,6 +1150,7 @@ function love._b360_postmain()
 	else
 		local copied, n = flatten_classes()
 		print(string.format("[b360] flattened %d methods into %d classes", copied or 0, n or 0))
+		if on_ogx() then install_gc_pace(config()) end
 	end
 	local cfg = config()
 	if type(cfg.B360_SAFE_AREA) == "number" and love.graphics._b360_setSafeArea then

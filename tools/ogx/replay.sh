@@ -6,7 +6,7 @@
 #
 # GAME is the extracted game folder (tools/prepare_game.py; default
 # /home/claude/work/b360/game). tests/ogx/replay/expected_1.0.1o.txt is the
-# host build's result with Balatro 1.0.1o, 4000 frames.
+# host build's result with Balatro 1.0.1o, 4000 frames (1x textures).
 # Two builds play identically if their det.txt files are the same.
 set -e
 out=$1; frames=$2; bin=${3:-out/host-null/b360}

@@ -177,4 +177,6 @@ else
 	end})
 end
 print("[replay] loaded")
-return {B360_RENDER_THREAD = false}
+-- 1x textures, as on the original Xbox (the checksums are the same with
+-- the 2x set: textures don't change the game's state)
+return {B360_RENDER_THREAD = false, B360_FORCE_1X = true}

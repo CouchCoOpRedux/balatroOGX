@@ -164,7 +164,12 @@ bool init(Config& cfg) {
 
 void shutdown() {}
 
+#if defined(B360_OGX)
+// make ogx-sim: the original Xbox's settings and code paths on the host
+const char* osName() { return "Xbox (nxdk)"; }
+#else
 const char* osName() { return "Linux"; }
+#endif
 
 bool pump() {
     // Called at most once per frame from present().

@@ -2,9 +2,11 @@
 //
 // Everything the LÖVE runtime needs from the OS goes through this header:
 // time, threads, the file system, controllers, audio output and a few
-// system queries. There are two implementations:
+// system queries. Implementations:
 //   src/platform/posix/   - Linux host build (headless, used for testing)
 //   src/platform/xbox360/ - Xbox 360 XDK build
+//   src/platform/xsdk/    - Xbox 360 xSDK build
+//   src/platform/nxdk/    - original Xbox (nxdk) build
 #ifndef B360_PLATFORM_H
 #define B360_PLATFORM_H
 

@@ -305,6 +305,12 @@ std::string bytesKey(const std::vector<u8>& bytes) {
 // (same playback, looping and seeking).
 const double kMaxStaticSeconds = 20.0;
 
+#if defined(B360_OGX) || defined(B360_STREAM_LONG_SOUNDS)
+const bool kStreamLongSounds = true;
+#else
+const bool kStreamLongSounds = false;
+#endif
+
 bool longOgg(const std::vector<u8>& bytes) {
     if (bytes.empty()) return false;
     int verr = 0;
@@ -421,9 +427,9 @@ StreamData* loadStreamData(const std::string& path, std::string& err, const std:
     return sd;
 }
 
-// With mods, memory is short: the game's own long sounds (three fire loops,
-// the organ, the intro pad, the splash build-up: 32 MB decoded) stream as
-// its music does. Balatro loads every sound but the music as "static" up
+// With mods, memory is short, and always on the original Xbox (64 MB): the
+// game's own long sounds (three fire loops, the organ, the intro pad, the
+// splash build-up: 32 MB decoded) stream as its music does. Balatro loads every sound but the music as "static" up
 // front. Returns whether path is one of them; reads it the first time.
 bool longGameSound(const std::string& path) {
     static std::set<std::string> longOnes, shortOnes;
@@ -439,12 +445,52 @@ bool longGameSound(const std::string& path) {
     return isLong;
 }
 
+// Whether sounds are loaded at all. The original Xbox build doesn't by
+// default yet: decoded sound effects and the music's encoded bytes take
+// ~26 MB of its 64 MB, until its own formats (ADPCM effects, music streamed
+// from disk) come in. b360_config.lua's B360_SOUND = true turns them on.
+// Read once, before the first sound, as lua_alloc.cpp reads its settings
+// (a line starting with -- doesn't count).
+bool soundWanted() {
+#if defined(B360_OGX)
+    static int wanted = -1;
+    if (wanted < 0) {
+        wanted = 0;
+        std::string cfg;
+        if (fs::read("b360_config.lua", cfg)) {
+            size_t at = 0;
+            while ((at = cfg.find("B360_SOUND", at)) != std::string::npos) {
+                size_t line = cfg.rfind('\n', at);
+                line = line == std::string::npos ? 0 : line + 1;
+                std::string before = cfg.substr(line, at - line);
+                size_t end = cfg.find_first_of(",\n}", at);
+                std::string setting = cfg.substr(at, end == std::string::npos ? std::string::npos : end - at);
+                at += 10;
+                if (before.find("--") != std::string::npos) continue;
+                if (setting.find("true") != std::string::npos) wanted = 1;
+            }
+        }
+        plat::log(wanted ? "[audio] sounds on (B360_SOUND)" : "[audio] sounds off until the Xbox's own formats (B360_SOUND = true to try)");
+    }
+    return wanted == 1;
+#else
+    return true;
+#endif
+}
+
 // Returns a new Source reference; raises a Lua error on failure (no locks held).
 Source* newSourceFromFile(lua_State* L, const std::string& path, bool isStatic,
                           const std::vector<u8>* bytes = NULL, FileData* owner = NULL) {
     std::string err;
+    if (!soundWanted()) {
+        // Silent: no data, so it ends as soon as it plays.
+        Source* s = new Source;
+        s->isStatic = false;
+        s->channels = 2;
+        return s;
+    }
     if (isStatic && bytes && longOgg(*bytes)) isStatic = false;
-    if (isStatic && !bytes && lovely::active() && longGameSound(path)) isStatic = false;
+    if (isStatic && !bytes && (lovely::active() || kStreamLongSounds) && longGameSound(path)) isStatic = false;
     Source* s = new Source;
     s->isStatic = isStatic;
     if (isStatic) {

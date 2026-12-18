@@ -7,6 +7,8 @@
 #   make GFX=vulkan      the console's Vulkan renderer, offscreen       -> out/host-vulkan/b360
 #   make ppc             big-endian PowerPC build, run under qemu-ppc   -> out/ppc/b360
 #   make LUA=luajit      link the system LuaJIT instead of PUC Lua 5.1  -> out/host-luajit/b360
+#   make ogx-sim         the original Xbox build's code paths and settings,
+#                        32-bit, no rendering (docs/OGX.md)               -> out/ogx-sim/b360
 #
 # The flags deliberately restrict the code to C++98 so that it also builds
 # with the Visual Studio 2010-era Xbox 360 compiler.
@@ -123,6 +125,11 @@ $(OUT)/%.o: %.cpp
 ppc:
 	$(MAKE) GFX=null CROSS=powerpc-linux-gnu- OUT=out/ppc LDFLAGS=-static
 
+# The original Xbox's code paths (B360_OGX: settings, memory use, the Lua
+# hooks for it) on a 32-bit host build, for testing without a console.
+ogx-sim:
+	$(MAKE) GFX=null OUT=out/ogx-sim OPT="$(OPT) -m32 -DB360_OGX" LDFLAGS=-m32
+
 # Big-endian PowerPC + LuaJIT interpreter, the closest match to the 360's
 # "Release LuaJIT" build. LJ points at a LuaJIT 2.0 tree (the branch the 360
 # uses) cross-built with:
@@ -138,4 +145,4 @@ ppc-luajit:
 clean:
 	rm -rf out
 
-.PHONY: all ppc ppc-luajit clean
+.PHONY: all ppc ppc-luajit ogx-sim clean
