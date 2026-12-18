@@ -2,15 +2,18 @@
 #ifndef B360_LUAX_H
 #define B360_LUAX_H
 
-#if defined(B360_LUAJIT)
-// LuaJIT is a C library. Its errors unwind with longjmp on the 360, so code
-// must never hold a lock (or other state needing cleanup) across a call that
-// can raise a Lua error.
+#if defined(B360_LUAJIT) || defined(B360_LUA_C)
+// LuaJIT is a C library, and so is PUC Lua in the original Xbox build
+// (B360_LUA_C: nxdk's C++ library has no exceptions). Their errors unwind
+// with longjmp, so code must never hold a lock (or other state needing
+// cleanup) across a call that can raise a Lua error.
 extern "C" {
 #include "lua.h"
 #include "lauxlib.h"
 #include "lualib.h"
+#if defined(B360_LUAJIT)
 #include "luajit.h"
+#endif
 }
 #else
 // PUC Lua is compiled as C++ (errors are C++ exceptions, so destructors run

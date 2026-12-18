@@ -13,6 +13,12 @@
 #include "stb_image.h"
 
 #define STB_IMAGE_WRITE_IMPLEMENTATION
+#if defined(B360_OGX)
+// nxdk's clang says it's MSVC, so stb asks for fopen_s, which nxdk's C
+// library hasn't got
+#include <stdio.h>
+#define fopen_s(pf, name, mode) ((*(pf) = fopen((name), (mode))) != NULL ? 0 : 1)
+#endif
 #include "stb_image_write.h"
 
 #define STB_TRUETYPE_IMPLEMENTATION

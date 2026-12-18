@@ -2192,6 +2192,11 @@ int w_memory(lua_State* L) {
     }
 #if defined(__GLIBC__) && (__GLIBC__ > 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ >= 33))
     struct mallinfo2 mi = mallinfo2();
+#elif defined(B360_OGX)
+    // nxdk's C library has no mallinfo (the platform logs its heap instead)
+    struct {
+        double uordblks, hblkhd, arena;
+    } mi = {0, 0, 0};
 #else
     struct mallinfo mi = mallinfo();
 #endif

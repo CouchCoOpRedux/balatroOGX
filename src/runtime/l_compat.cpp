@@ -19,7 +19,9 @@
 #include <string.h>
 #include <time.h>
 
-#if !defined(B360_LUAJIT)
+#if defined(B360_LUA_C)
+extern "C" int luaopen_bit(lua_State* L);
+#elif !defined(B360_LUAJIT)
 extern int luaopen_bit(lua_State* L);
 #endif
 
