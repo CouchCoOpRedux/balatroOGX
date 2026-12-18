@@ -23,3 +23,11 @@ Balatro.exe
 
 # LuaJIT checkout used by the 'LuaJIT' configurations (cloned by the user)
 /third_party/luajit/
+
+# original Xbox (nxdk) build output
+/bin/
+*.iso
+*.obj
+*.d
+main.exe
+main.lib

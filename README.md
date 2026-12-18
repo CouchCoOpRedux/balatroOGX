@@ -1,3 +1,10 @@
+> **Balatro OGX** — this fork is porting Balatro360 to the original Xbox
+> (nxdk). It's a work in progress: a working test build exists, and its
+> source is being rebuilt on top of Balatro360 (see
+> [ogx/recovered/RECOVERY.md](ogx/recovered/RECOVERY.md)). Everything below
+> is Balatro360's own README. Like Balatro360, it needs your own copy of
+> Balatro; no part of the game is included.
+
 # Balatro360
 
 Play [Balatro](https://www.playbalatro.com/) on your Xbox 360.

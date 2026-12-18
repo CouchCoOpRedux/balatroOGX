@@ -1,0 +1,32 @@
+-- Balatro OGX settings (b360_config.lua in the game folder).
+-- Hold BACK + START for one second to return to the dashboard.
+return {
+	-- log frame times and memory every 10 seconds to E:\b360ogx\log.txt,
+	-- with where the time goes (game Lua, C++, renderer, sound, threads)
+	B360_LOG_PERF = 10,
+	-- false: leave out the timing of the game's calls into C++ (the log's
+	-- "C++ calls" lines; costs about 1% while on)
+	-- B360_CALL_TIMERS = false,
+	-- false: Balatro's own Lua for moving cards and UI (this build does the
+	-- same arithmetic in C++, a good deal faster)
+	-- B360_NATIVE_MOVE = false,
+	-- Lua garbage collector: milliseconds per frame, and the heap size (MB)
+	-- above which it collects everything at once
+	B360_GC_MS = 1.0,
+	B360_GC_CEILING_MB = 16,
+	-- card size in tiles: Balatro's own is 2.4, this build's default 2.6
+	-- (rows keep their width, so cards overlap a little more)
+	-- B360_CARD_SIZE = 2.6,
+	-- Balatro's own layout and card size
+	-- B360_LAYOUT = "original",
+	-- size of the description text in hover popups, the shop and the
+	-- collection: Balatro's own is 1, this build's default 1.4
+	-- B360_DESC_SCALE = 1.4,
+	-- cards swing past their spot at low frame rates; this build damps
+	-- that. false = Balatro's own motion, a number from 0.3 to 1 sets how
+	-- hard cards are pulled each frame (default 0.8, lower is calmer)
+	-- B360_STEADY_CARDS = 0.8,
+	-- the swirling background is blended and coloured by the graphics chip;
+	-- "exact" blends it on the processor, "cpu" also colours it there
+	-- B360_OGX_BG = "exact",
+}
