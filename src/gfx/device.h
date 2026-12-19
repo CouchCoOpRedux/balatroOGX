@@ -174,6 +174,9 @@ public:
     virtual bool setGpuProfile(double seconds) { (void)seconds; return false; }
 
     virtual const char* rendererName() const = 0;
+    // Bytes the renderer holds for textures (its own count), or -1 if it
+    // doesn't keep one. For memory reports.
+    virtual double textureBytes() const { return -1; }
 };
 
 Device* createDevice();

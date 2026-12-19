@@ -4,6 +4,7 @@
 #include "lovely.h"
 #include "data_objects.h"
 #include "game_unpack.h"
+#include "prepare.h"
 
 #include <string.h>
 
@@ -222,6 +223,32 @@ int w_unpackGame(lua_State* L) {
     return 1;
 }
 
+// Extension for boot.lua: the first start (prepare.h) for about `seconds`.
+// Returns "working", progress (0 to 1), label, detail; "done"; "nothing"
+// (no Balatro.exe and nothing left to do); or "failed", error.
+int w_prepare(lua_State* L) {
+    prepare::Status st;
+    prepare::Result r = prepare::step(luaL_optnumber(L, 1, 0.05), st);
+    switch (r) {
+    case prepare::WORKING:
+        lua_pushstring(L, "working");
+        lua_pushnumber(L, st.progress);
+        lua_pushstring(L, st.label.c_str());
+        lua_pushstring(L, st.detail.c_str());
+        return 4;
+    case prepare::DONE:
+        lua_pushstring(L, "done");
+        return 1;
+    case prepare::FAILED:
+        lua_pushstring(L, "failed");
+        lua_pushstring(L, st.error.c_str());
+        return 2;
+    default:
+        lua_pushstring(L, "nothing");
+        return 1;
+    }
+}
+
 // mount(folder, mountpoint [, appendToPath]): folders only (no .zip). A
 // folder is in the save directory, or a native path (nativefs.lua passes a
 // fourth argument, true).
@@ -248,6 +275,7 @@ int w_unmount(lua_State* L) {
 
 const luaL_Reg kFuncs[] = {
     {"_b360_unpackGame", w_unpackGame},
+    {"_b360_prepare", w_prepare},
     {"getInfo", w_getInfo},
     {"read", w_read},
     {"write", w_write},
@@ -300,6 +328,16 @@ void open_filesystem(lua_State* L) {
     fs::init();
     registerDataTypes(L);
     luax_registermodule(L, "filesystem", kFuncs);
+    // The executable's name, for boot.lua's "copy Balatro.exe beside ..." text.
+    lua_getglobal(L, "love");
+    lua_getfield(L, -1, "filesystem");
+#ifdef B360_OGX
+    lua_pushstring(L, "default.xbe");
+#else
+    lua_pushstring(L, "default.xex");
+#endif
+    lua_setfield(L, -2, "_b360_exe");
+    lua_pop(L, 2);
 }
 
 }  // namespace rt

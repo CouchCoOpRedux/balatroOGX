@@ -327,6 +327,29 @@ bool fileRead(const std::string& path, std::vector<u8>& out) {
     return total == size;
 }
 
+bool fileReadAt(const std::string& path, i64 offset, size_t size, std::vector<u8>& out) {
+    out.clear();
+    HANDLE f = CreateFileA(toNative(path).c_str(), GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING,
+                           FILE_ATTRIBUTE_NORMAL, NULL);
+    if (f == INVALID_HANDLE_VALUE) return false;
+    LONG high = (LONG)(offset >> 32);
+    DWORD low = SetFilePointer(f, (LONG)(offset & 0xFFFFFFFF), &high, FILE_BEGIN);
+    if (low == INVALID_SET_FILE_POINTER && GetLastError() != NO_ERROR) {
+        CloseHandle(f);
+        return false;
+    }
+    out.resize(size);
+    DWORD total = 0;
+    while (total < size) {
+        DWORD got = 0;
+        if (!ReadFile(f, &out[total], (DWORD)size - total, &got, NULL) || got == 0) break;
+        total += got;
+    }
+    CloseHandle(f);
+    out.resize(total);
+    return true;
+}
+
 bool fileWrite(const std::string& path, const void* data, size_t size, bool append) {
     HANDLE f = CreateFileA(toNative(path).c_str(), GENERIC_WRITE, 0, NULL, append ? OPEN_ALWAYS : CREATE_ALWAYS,
                            FILE_ATTRIBUTE_NORMAL, NULL);

@@ -382,6 +382,26 @@ bool fileRead(const std::string& path, std::vector<u8>& out) {
     return total == size;
 }
 
+bool fileReadAt(const std::string& path, i64 offset, size_t size, std::vector<u8>& out) {
+    out.clear();
+    int fd = open(path.c_str(), O_RDONLY);
+    if (fd < 0) return false;
+    if (lseek(fd, (off_t)offset, SEEK_SET) < 0) {
+        close(fd);
+        return false;
+    }
+    out.resize(size);
+    size_t total = 0;
+    while (total < size) {
+        ssize_t got = read(fd, &out[total], size - total);
+        if (got <= 0) break;
+        total += (size_t)got;
+    }
+    close(fd);
+    out.resize(total);
+    return true;
+}
+
 bool fileWrite(const std::string& path, const void* data, size_t size, bool append) {
     int fd = open(path.c_str(), O_WRONLY | O_CREAT | (append ? O_APPEND : O_TRUNC), 0644);
     if (fd < 0) return false;

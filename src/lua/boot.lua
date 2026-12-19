@@ -225,21 +225,42 @@ local function text_points(lines, cx, y, scale)
 	return points
 end
 
--- Without the game's files: says what to copy, until START or BACK.
-local function missing_game()
-	local lines = {
-		"Balatro360 needs your own copy of Balatro.",
-		"",
-		"Copy Balatro.exe from your Steam folder (or Balatro.love",
-		"from the Mac version) into the folder that holds default.xex,",
-		"then start Balatro360 again.",
-		"",
-		"Press START or BACK to quit.",
-	}
-	local w, h = love.graphics.getDimensions()
-	local scale = 2
-	local points = text_points(lines, w / 2, h / 2 - #lines * 6 * scale, scale)
+local FONT_PATH = "resources/fonts/m6x11plus.ttf"
+
+-- Balatro's own font, once it's been unpacked (it comes out first), at a
+-- size that's a whole number of its pixels; nil until then.
+local function game_font(size)
+	if not love.filesystem.getInfo(FONT_PATH) then return nil end
+	local ok, font = pcall(love.graphics.newFont, FONT_PATH, size)
+	if ok and font then
+		pcall(font.setFilter, font, "nearest", "nearest")
+		return font
+	end
+	return nil
+end
+
+-- Lines of text centred on x = w/2 from y: in the game's font if there is
+-- one, else in GLYPHS.
+local function draw_lines(lines, y, font, colour)
+	local w = love.graphics.getWidth()
+	love.graphics.setColor(colour or {1, 1, 1, 1})
+	if font then
+		love.graphics.setFont(font)
+		local lh = font:getHeight()
+		for i, line in ipairs(lines) do
+			love.graphics.printf(line, 0, math.floor(y + (i - 1) * lh * 1.1), w, "center")
+		end
+	else
+		local scale = math.max(1, math.floor(w / 640))
+		love.graphics.setPointSize(scale)
+		love.graphics.points(text_points(lines, w / 2, y, scale))
+	end
+end
+
+-- A screen of text until START or BACK (for the first start's problems).
+local function message_screen(lines)
 	love.graphics.reset()
+	local font = game_font(24)
 	return function()
 		love.event.pump()
 		for e, a, b in love.event.poll() do
@@ -247,12 +268,85 @@ local function missing_game()
 			if e == "gamepadpressed" and (b == "start" or b == "back") then return 1 end
 			if e == "keypressed" and a == "escape" then return 1 end
 		end
+		local h = love.graphics.getHeight()
+		local lh = font and font:getHeight() * 1.1 or 12 * math.max(1, math.floor(love.graphics.getWidth() / 640))
 		love.graphics.clear(0, 0, 0, 1)
-		love.graphics.setColor(1, 1, 1, 1)
-		love.graphics.setPointSize(scale)
-		love.graphics.points(points)
+		draw_lines(lines, h / 2 - #lines * lh / 2, font)
 		love.graphics.present()
 		if love.timer then love.timer.sleep(0.1) end
+	end
+end
+
+-- Without the game's files: says what to copy, until START or BACK.
+local function missing_game()
+	local exe = love.filesystem._b360_exe or "default.xex"
+	return message_screen({
+		"This needs your own copy of Balatro.",
+		"",
+		"Copy Balatro.exe from your Steam folder",
+		"(or Balatro.love from the Mac version)",
+		"into the folder that holds " .. exe .. ",",
+		"then start it again.",
+		"",
+		"Press START or BACK to quit.",
+	})
+end
+
+local function prepare_failed(why)
+	return message_screen({
+		"Balatro couldn't be prepared.",
+		why .. ".",
+		"",
+		"Check that it's Balatro.exe from the Windows",
+		"version on Steam, and that there's free space",
+		"(about 300 MB).",
+		"",
+		"Press START or BACK to quit.",
+	})
+end
+
+-- The first start's screen: what's being done, Balatro's loading bar (as
+-- its boot_timer() in functions/misc_functions.lua draws it), and the step.
+local function first_start_screen(progress, label, detail, font, small)
+	local w, h = love.graphics.getDimensions()
+	love.graphics.setCanvas()
+	love.graphics.push()
+	love.graphics.origin()
+	love.graphics.setShader()
+	love.graphics.clear(0, 0, 0, 1)
+	local lh = font and font:getHeight() or 12 * math.max(1, math.floor(w / 640))
+	draw_lines({label}, h / 2 - 30 - lh * 1.3, font)
+	love.graphics.setColor(0.6, 0.8, 0.9, 1)
+	if progress > 0 then love.graphics.rectangle("fill", w/2 - 150, h/2 - 15, math.min(1, progress) * 300, 30, 5) end
+	love.graphics.setColor(1, 1, 1, 1)
+	love.graphics.setLineWidth(3)
+	love.graphics.rectangle("line", w/2 - 150, h/2 - 15, 300, 30, 5)
+	love.graphics.setLineWidth(1)
+	draw_lines({detail}, h / 2 + 30, small or font, {0.7, 0.7, 0.7, 1})
+	draw_lines({"This only happens once. Leave your Xbox on", "until it's done."}, h - 30 - 2.2 * (small and small:getHeight() or lh),
+		small or font, {0.45, 0.45, 0.45, 1})
+	love.graphics.pop()
+	love.graphics.present()
+end
+
+-- First start (src/runtime/prepare.h): unpacks a Balatro.exe (or
+-- Balatro.love) copied beside the executable, makes what this console needs
+-- from it, then deletes it. Returns nil, or the error if it failed.
+local function prepare_game()
+	local step = love.filesystem._b360_prepare
+	if not step then return end
+	local font, small
+	while true do
+		local state, a, label, detail = step(0.05)
+		if state == "failed" then return a or "unknown error" end
+		if state ~= "working" then return end
+		if not font then
+			font = game_font(32)
+			small = font and game_font(16)
+		end
+		first_start_screen(a, label, detail, font, small)
+		love.event.pump()
+		for _ in love.event.poll() do end
 	end
 end
 
@@ -323,7 +417,16 @@ local function deferErrhand(...)
 end
 
 local function earlyinit()
-	unpack_game()
+	if love.filesystem._b360_exe == "default.xbe" and love.filesystem._b360_prepare then
+		-- Original Xbox: unpack and convert, with its own screen.
+		local failed = prepare_game()
+		if failed then
+			func = prepare_failed(failed)
+			return
+		end
+	else
+		unpack_game()
+	end
 	if not love.filesystem.getInfo("main.lua") then
 		func = missing_game()
 		return

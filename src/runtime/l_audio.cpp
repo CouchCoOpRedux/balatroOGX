@@ -8,6 +8,7 @@
 #include "filesystem.h"
 #include "data_objects.h"
 #include "lovely.h"
+#include "ogx_sound.h"
 
 #include <math.h>
 #include <string.h>
@@ -53,6 +54,7 @@ plat::Mutex& mixMutex() {
 class Source : public Object {
 public:
     bool isStatic;
+    ogxsound::Voice* voice;  // original Xbox: a prepared sound (ogx_sound.h)
     Ref<SoundBuffer> buffer;
     Ref<StreamData> stream;
     stb_vorbis* vorbis;
@@ -72,11 +74,12 @@ public:
     int rate;
 
     Source()
-        : isStatic(true), vorbis(NULL), winStart(0), winFrames(0), streamEOF(false), pos(0),
+        : isStatic(true), voice(NULL), vorbis(NULL), winStart(0), winFrames(0), streamEOF(false), pos(0),
           volume(1), pitch(1), looping(false), playing(false), paused(false), channels(1), rate(44100) {}
 
     ~Source() {
         if (vorbis) stb_vorbis_close(vorbis);
+        delete voice;
     }
 
     bool openStream() {
@@ -92,11 +95,13 @@ public:
     }
 
     u64 totalFrames() const {
+        if (voice) return voice->frames();
         if (isStatic) return buffer ? buffer->frames() : 0;
         return stream ? stream->totalFrames : 0;
     }
 
     double durationSeconds() const {
+        if (voice) return (double)voice->frames() / rate;
         if (isStatic) return buffer ? (double)buffer->frames() / rate : 0;
         return stream ? stream->duration : 0;
     }
@@ -156,7 +161,41 @@ public:
 
     // Mix `frames` output frames into acc (stereo float). Returns false when
     // the source finished.
+    // A prepared sound: the frames this block needs, fetched at once, then
+    // interpolated as below.
+    bool mixVoice(float* acc, int frames, float master) {
+        double step = (double)rate / plat::AUDIO_RATE * pitch;
+        float gain = volume * master;
+        if (gain > 1.0f) gain = 1.0f;
+        u64 total = voice->frames();
+        if (gain >= 1.0f / 65536.0f && total > 0) {
+            u64 f0 = (u64)pos;
+            u64 f1 = (u64)(pos + step * (frames - 1)) + 1;
+            int need = (int)(f1 - f0 + 1);
+            static std::vector<i16> buf;  // the mixer's thread only
+            if ((int)buf.size() < need * 2) buf.resize(need * 2);
+            voice->fetch(f0, need, looping, &buf[0]);
+            const float k = gain * (1.0f / 32768.0f);
+            double p = pos - (double)f0;
+            for (int i = 0; i < frames; ++i) {
+                int j = (int)p;
+                float frac = (float)(p - j);
+                const i16* a = &buf[j * 2];
+                acc[i * 2] += (a[0] + (a[2] - a[0]) * frac) * k;
+                acc[i * 2 + 1] += (a[1] + (a[3] - a[1]) * frac) * k;
+                p += step;
+            }
+        }
+        pos += step * frames;
+        if (total == 0 || pos >= (double)total) {
+            if (!looping || total == 0) return false;
+            pos = fmod(pos, (double)total);
+        }
+        return true;
+    }
+
     bool mix(float* acc, int frames, float master) {
+        if (voice) return mixVoice(acc, frames, master);
         double step = (double)rate / plat::AUDIO_RATE * pitch;
         float gain = volume * master;
         if (gain > 1.0f) gain = 1.0f;
@@ -199,6 +238,7 @@ public:
 
     void rewind() {
         pos = 0;
+        if (voice) return;
         if (!isStatic && stream) openStream();
     }
 };
@@ -445,19 +485,20 @@ bool longGameSound(const std::string& path) {
     return isLong;
 }
 
-// Whether sounds are loaded at all. The original Xbox build doesn't by
-// default yet: decoded sound effects and the music's encoded bytes take
-// ~26 MB of its 64 MB, until its own formats (ADPCM effects, music streamed
-// from disk) come in. b360_config.lua's B360_SOUND = true turns them on.
-// Read once, before the first sound, as lua_alloc.cpp reads its settings
-// (a line starting with -- doesn't count).
+// Whether sounds are loaded at all. On the original Xbox they come from the
+// files made on first start (ogx_sound.h): b360_config.lua's
+// B360_SOUND = false turns them off, and without those files (a game folder
+// not prepared on the console) there is no sound, as decoding Balatro's Ogg
+// files there would take ~26 MB of its 64. Read once, before the first
+// sound, as lua_alloc.cpp reads its settings (a line starting with -- doesn't
+// count).
 bool soundWanted() {
 #if defined(B360_OGX)
     static int wanted = -1;
     if (wanted < 0) {
-        wanted = 0;
+        wanted = ogxsound::available() ? 1 : 0;
         std::string cfg;
-        if (fs::read("b360_config.lua", cfg)) {
+        if (wanted && fs::read("b360_config.lua", cfg)) {
             size_t at = 0;
             while ((at = cfg.find("B360_SOUND", at)) != std::string::npos) {
                 size_t line = cfg.rfind('\n', at);
@@ -467,10 +508,13 @@ bool soundWanted() {
                 std::string setting = cfg.substr(at, end == std::string::npos ? std::string::npos : end - at);
                 at += 10;
                 if (before.find("--") != std::string::npos) continue;
-                if (setting.find("true") != std::string::npos) wanted = 1;
+                if (setting.find("false") != std::string::npos) wanted = 0;
             }
         }
-        plat::log(wanted ? "[audio] sounds on (B360_SOUND)" : "[audio] sounds off until the Xbox's own formats (B360_SOUND = true to try)");
+        if (!ogxsound::available())
+            plat::log("[audio] no sound: the game folder's ogx/ files from the first start are missing");
+        else
+            plat::log(wanted ? "[audio] sounds on" : "[audio] sounds off (B360_SOUND = false)");
     }
     return wanted == 1;
 #else
@@ -489,6 +533,19 @@ Source* newSourceFromFile(lua_State* L, const std::string& path, bool isStatic,
         s->channels = 2;
         return s;
     }
+#if defined(B360_OGX)
+    if (!bytes) {
+        ogxsound::Voice* v = ogxsound::open(path);
+        if (v) {
+            Source* s = new Source;
+            s->isStatic = isStatic;
+            s->voice = v;
+            s->channels = v->channels() > 1 ? 2 : 1;
+            s->rate = v->rate();
+            return s;
+        }
+    }
+#endif
     if (isStatic && bytes && longOgg(*bytes)) isStatic = false;
     if (isStatic && !bytes && (lovely::active() || kStreamLongSounds) && longGameSound(path)) isStatic = false;
     Source* s = new Source;
@@ -630,6 +687,7 @@ int s_clone(lua_State* L) {
     Source* s = checkSource(L, 1);
     Source* c = new Source;
     c->isStatic = s->isStatic;
+    if (s->voice) c->voice = s->voice->clone();
     c->buffer = s->buffer.get();
     c->stream = s->stream.get();
     c->volume = s->volume;
@@ -637,7 +695,7 @@ int s_clone(lua_State* L) {
     c->looping = s->looping;
     c->channels = s->channels;
     c->rate = s->rate;
-    if (!c->isStatic) c->openStream();
+    if (!c->isStatic && !c->voice) c->openStream();
     luax_pushobject(L, "Source", c);
     c->release();
     return 1;
@@ -772,6 +830,9 @@ void soundMemory(size_t& decoded, size_t& encoded) {
         decoded += it->second->samples.size() * sizeof(i16);
     for (std::map<std::string, Ref<StreamData> >::iterator it = streamCache().begin(); it != streamCache().end(); ++it)
         encoded += it->second->bytes().size();
+#if defined(B360_OGX)
+    encoded += ogxsound::memoryBytes();
+#endif
 }
 
 }  // namespace rt

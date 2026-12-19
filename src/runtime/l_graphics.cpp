@@ -2260,7 +2260,8 @@ int w_freeMemory(lua_State* L) {
 // Extension: love.graphics._b360_memory(): a table of where memory goes, in
 // bytes: free (the title's free physical memory, if known), heap and
 // heap_held (the C heap: in use, and taken from the system), lua_slabs
-// (Lua's small-object slabs, given back when empty), images, canvases (made;
+// (Lua's small-object slabs, given back when empty), images, renderer_textures
+// (the renderer's own count, where it keeps one), canvases (made;
 // canvases get memory on first use), canvases_asked, sounds (decoded
 // effects) and music (encoded, streamed).
 int w_memory(lua_State* L) {
@@ -2288,6 +2289,11 @@ int w_memory(lua_State* L) {
     lua_setfield(L, -2, "lua_slabs");
     lua_pushnumber(L, g_textureMemory - g_canvasMemory);
     lua_setfield(L, -2, "images");
+    if (g_dev && g_dev->textureBytes() >= 0) {
+        // what the renderer itself holds (font pages included)
+        lua_pushnumber(L, g_dev->textureBytes());
+        lua_setfield(L, -2, "renderer_textures");
+    }
 #ifdef B360_RENDER_THREAD
     lua_pushnumber(L, g_threaded ? (double)gfx::g_madeTargetBytes : g_canvasMemory);
 #else

@@ -21,6 +21,15 @@ enum Result {
 // loading bar in between. progress goes from 0 to 1.
 Result step(double seconds, double& progress, std::string& error);
 
+// The Balatro.exe (or .love) beside the executable, or "" if there's none.
+std::string findSource();
+// true: step() leaves the source when done, for removeSource() later (the
+// original Xbox converts files from the game first; see prepare.h).
+void keepSource(bool keep);
+void removeSource();
+// The file being unpacked next ("" when not unpacking).
+std::string currentFile();
+
 }  // namespace unpack
 }  // namespace rt
 

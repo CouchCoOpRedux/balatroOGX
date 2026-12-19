@@ -115,6 +115,7 @@ void Font::addPage() {
         return;
     }
     dev->setTextureParams(t, minF, magF, gfx::WRAP_CLAMP, gfx::WRAP_CLAMP);
+    if (!pages.empty()) plat::log("[font] glyph page %u for %s", (unsigned)pages.size() + 1, name.c_str());
     pages.push_back(t);
     penX = kPad;
     penY = kPad;

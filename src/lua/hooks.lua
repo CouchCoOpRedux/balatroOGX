@@ -1166,6 +1166,16 @@ function love._b360_postmain()
 		print(string.format("[b360] flattened %d methods into %d classes", copied or 0, n or 0))
 		if on_ogx() then install_gc_pace(config()) end
 	end
+	-- Balatro prints "LONG DT @ <time>: <dt>" for every frame over 50 ms
+	-- (Game:update): on the original Xbox that's most frames, 30,000 log lines
+	-- an hour. Its perf log says the same in one line every few seconds.
+	if on_ogx() then
+		local orig_print = print
+		print = function(first, ...)
+			if type(first) == "string" and first:sub(1, 8) == "LONG DT " then return end
+			return orig_print(first, ...)
+		end
+	end
 	local cfg = config()
 	if type(cfg.B360_SAFE_AREA) == "number" and love.graphics._b360_setSafeArea then
 		love.graphics._b360_setSafeArea(cfg.B360_SAFE_AREA)

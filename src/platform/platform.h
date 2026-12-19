@@ -117,6 +117,10 @@ struct PathInfo {
 };
 
 bool fileRead(const std::string& path, std::vector<u8>& out);
+// size bytes from offset into out (fewer at the end of the file); false if
+// the file can't be read. For files too big to hold whole (first start reads
+// Balatro.exe, 54 MB, in pieces on the original Xbox).
+bool fileReadAt(const std::string& path, i64 offset, size_t size, std::vector<u8>& out);
 bool fileWrite(const std::string& path, const void* data, size_t size, bool append);
 bool fileRemove(const std::string& path);   // file or empty directory
 bool dirCreate(const std::string& path);    // creates parents as needed

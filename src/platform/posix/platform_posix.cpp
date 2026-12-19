@@ -330,6 +330,21 @@ bool fileRead(const std::string& path, std::vector<u8>& out) {
     return true;
 }
 
+bool fileReadAt(const std::string& path, i64 offset, size_t size, std::vector<u8>& out) {
+    out.clear();
+    FILE* f = fopen(path.c_str(), "rb");
+    if (!f) return false;
+    if (fseeko(f, (off_t)offset, SEEK_SET) != 0) {
+        fclose(f);
+        return false;
+    }
+    out.resize(size);
+    size_t n = size ? fread(&out[0], 1, size, f) : 0;
+    fclose(f);
+    out.resize(n);
+    return true;
+}
+
 bool fileWrite(const std::string& path, const void* data, size_t size, bool append) {
     FILE* f = fopen(path.c_str(), append ? "ab" : "wb");
     if (!f) return false;

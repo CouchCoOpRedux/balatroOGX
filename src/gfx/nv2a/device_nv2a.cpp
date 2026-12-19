@@ -409,6 +409,7 @@ public:
     }
 
     virtual const char* rendererName() const { return "NV2A (pbkit)"; }
+    virtual double textureBytes() const { return (double)texBytes; }
 
 private:
     int w, h;
