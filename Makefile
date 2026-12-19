@@ -7,8 +7,10 @@
 #   make GFX=vulkan      the console's Vulkan renderer, offscreen       -> out/host-vulkan/b360
 #   make ppc             big-endian PowerPC build, run under qemu-ppc   -> out/ppc/b360
 #   make LUA=luajit      link the system LuaJIT instead of PUC Lua 5.1  -> out/host-luajit/b360
-#   make ogx-sim         the original Xbox build's code paths and settings,
-#                        32-bit, no rendering (docs/OGX.md)               -> out/ogx-sim/b360
+#   make ogx-sim         the original Xbox build's code paths, settings and
+#                        maths, 32-bit, no rendering (docs/OGX.md)        -> out/ogx-sim/b360
+#   EXACT=1              any build: the Xbox's exact number formatting and
+#                        maths (src/exact/b360_libc.h)
 #
 # The flags deliberately restrict the code to C++98 so that it also builds
 # with the Visual Studio 2010-era Xbox 360 compiler.
@@ -83,12 +85,25 @@ ifneq ($(LUA),luajit)
 OBJS += $(patsubst %.c,$(OUT)/%.o,$(LUA_SRC)) $(OUT)/third_party/luabitop/bit.o
 endif
 
+# EXACT=1: exact number parsing/formatting and maths (src/exact/b360_libc.h),
+# force-included everywhere. The Xbox build always uses it; ogx-sim turns it on
+# so the console's maths can be tested here.
+EXACT_CC_SRC := $(wildcard third_party/double-conversion/*.cc)
+EXACT_C_SRC := src/exact/b360_math.c third_party/fdlibm_trig/b360_trig.c \
+	$(addprefix third_party/aor_math/,exp.c log.c pow.c exp_data.c log_data.c pow_log_data.c math_err.c)
+ifeq ($(EXACT),1)
+CXXFLAGS += -include src/exact/b360_libc.h
+CFLAGS += -include src/exact/b360_libc.h
+EXACT_OBJS := $(OUT)/src/exact/b360_format.o $(patsubst %.cc,$(OUT)/%.o,$(EXACT_CC_SRC)) $(patsubst %.c,$(OUT)/%.o,$(EXACT_C_SRC))
+OBJS += $(EXACT_OBJS)
+endif
+
 all: $(OUT)/b360 $(OUT)/b360-shadertool
 
 $(OUT)/b360: $(OBJS)
 	$(CXX) -o $@ $^ $(LUA_LIB) $(LIBS) $(LDFLAGS)
 
-$(OUT)/b360-shadertool: $(OUT)/src/tools/shadertool.o $(OUT)/src/gfx/shader_translate.o
+$(OUT)/b360-shadertool: $(OUT)/src/tools/shadertool.o $(OUT)/src/gfx/shader_translate.o $(EXACT_OBJS)
 	$(CXX) -o $@ $^ $(LDFLAGS)
 
 src/runtime/embedded_lua.h: $(wildcard src/lua/*.lua) tools/embed_lua.py
@@ -109,6 +124,19 @@ $(OUT)/third_party/miniz/%.o: third_party/miniz/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c $< -o $@
 
+# The exact-maths libraries are built as they come, without the forced header.
+$(OUT)/third_party/double-conversion/%.o: third_party/double-conversion/%.cc
+	@mkdir -p $(dir $@)
+	$(CXX) $(OPT) -Ithird_party -w -c $< -o $@
+
+$(OUT)/src/exact/b360_format.o: src/exact/b360_format.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(OPT) -Isrc/exact -Ithird_party -c $< -o $@
+
+$(patsubst %.c,$(OUT)/%.o,$(EXACT_C_SRC)): $(OUT)/%.o: %.c
+	@mkdir -p $(dir $@)
+	$(CC) $(OPT) -std=c99 -Ithird_party/aor_math -DHAVE_FAST_FMA=0 -w -c $< -o $@
+
 # glslang's C++ API needs C++17; glsl_spirv.h keeps the rest C++98.
 $(OUT)/src/gfx/vulkan/glsl_spirv.o: src/gfx/vulkan/glsl_spirv.cpp
 	@mkdir -p $(dir $@)
@@ -126,9 +154,10 @@ ppc:
 	$(MAKE) GFX=null CROSS=powerpc-linux-gnu- OUT=out/ppc LDFLAGS=-static
 
 # The original Xbox's code paths (B360_OGX: settings, memory use, the Lua
-# hooks for it) on a 32-bit host build, for testing without a console.
+# hooks for it) and its exact maths (EXACT=1, x87 doubles rounded to 53 bits)
+# on a 32-bit host build, for testing without a console.
 ogx-sim:
-	$(MAKE) GFX=null OUT=out/ogx-sim OPT="$(OPT) -m32 -DB360_OGX" LDFLAGS=-m32
+	$(MAKE) GFX=null EXACT=1 OUT=out/ogx-sim OPT="$(OPT) -m32 -march=pentium3 -mfpmath=sse -DB360_OGX" LDFLAGS=-m32
 
 # Big-endian PowerPC + LuaJIT interpreter, the closest match to the 360's
 # "Release LuaJIT" build. LJ points at a LuaJIT 2.0 tree (the branch the 360

@@ -1,159 +1,160 @@
-[det] 25 13 d9404d5a
-[det] 50 13 d9404d5a
-[det] 75 13 d9404d5a
-[det] 100 13 d9404d5a
-[det] 125 13 d9404d5a
-[det] 150 13 d9404d5a
-[det] 175 13 d9404d5a
-[det] 200 13 d9404d5a
-[det] 225 11 9e0a9e3c
-[det] 250 11 9e0a9e3c
-[det] 275 11 9e0a9e3c
-[det] 300 11 9e0a9e3c
-[det] 325 7 456c5cfc
-[det] 350 7 456c5cfc
-[det] 375 7 a9473c59
-[det] 400 7 a9473c59
-[det] 425 7 a9473c59
-[det] 450 3 762179aa
-[det] 475 3 b4fb6936
-[det] 500 2 f92a60ae
-[det] 525 2 baef396e
-[det] 550 2 8f84e22a
-[det] 575 2 041d9718
-[det] 600 2 4e8cf2fe
-[det] 625 19 350deeae
-[det] 650 19 0a074d30
-[det] 675 8 82d950ba
-[det] 700 8 8ebfd00d
-[det] 725 8 db6241a4
-[det] 750 8 29ac097f
-[det] 775 8 29ac097f
-[det] 800 5 ed75600a
-[det] 825 5 e03fa5ff
-[det] 850 5 0ba5da35
-[det] 875 5 0ba5da35
-[det] 900 5 acbcd204
-[det] 925 5 54ddc2e0
-[det] 950 7 59b08334
-[det] 975 7 61f01408
-[det] 1000 7 6c77b0b1
-[det] 1025 7 aaf412bb
-[det] 1050 7 eaf67864
-[det] 1075 3 fbf89af0
-[det] 1100 2 dc4206eb
-[det] 1125 2 9fd96d50
-[det] 1150 2 ce6bd7df
-[det] 1175 2 b4c3db39
-[det] 1200 2 be228585
-[det] 1225 2 2d73ed96
-[det] 1250 2 c2b9d3c7
-[det] 1275 2 ceeb551a
-[det] 1300 19 6765067b
-[det] 1325 8 b51869ac
-[det] 1350 8 2278ffb1
-[det] 1375 8 633c43b2
-[det] 1400 8 ebb14693
-[det] 1425 8 8a67bb77
-[det] 1450 8 94c29367
-[det] 1475 8 9bfa3517
-[det] 1500 5 1f7ce133
-[det] 1525 5 ef0977d4
-[det] 1550 5 7c50f8d4
-[det] 1575 5 f243ac70
-[det] 1600 5 14ca5ad9
-[det] 1625 5 244b61dd
-[det] 1650 5 122b01bc
-[det] 1675 5 48959b18
-[det] 1700 5 3db2486c
-[det] 1725 7 98a8f71e
-[det] 1750 7 e78c708d
-[det] 1775 7 8e602c97
-[det] 1800 7 9e9a4103
-[det] 1825 3 240ba165
-[det] 1850 1 d5b0342a
-[det] 1875 1 569dcc89
-[det] 1900 2 4b0c0c35
-[det] 1925 2 a0e14738
-[det] 1950 2 cf72c7a7
-[det] 1975 2 9ec0926e
-[det] 2000 2 c77002e7
-[det] 2025 2 bb319fc9
-[det] 2050 19 034ea962
-[det] 2075 19 806521e5
-[det] 2100 19 a020fed2
-[det] 2125 8 599683e0
-[det] 2150 8 7e4045ef
-[det] 2175 8 4251a3d3
-[det] 2200 8 a8f6e072
-[det] 2225 8 5503fd63
-[det] 2250 8 7d69053f
-[det] 2275 8 da5eba03
-[det] 2300 5 21424f36
-[det] 2325 5 80d15c93
-[det] 2350 5 0738cc20
-[det] 2375 5 be07d4ba
-[det] 2400 5 05bd7125
-[det] 2425 5 8dc928a1
-[det] 2450 7 dfce5372
-[det] 2475 7 a5471804
-[det] 2500 7 a5623158
-[det] 2525 7 92981076
-[det] 2550 7 cb0f35cb
-[det] 2575 3 0c3c4d3d
-[det] 2600 2 89a055b2
-[det] 2625 2 2d3dc9df
-[det] 2650 2 5c0dc434
-[det] 2675 2 45da383e
-[det] 2700 2 cc9e20d8
-[det] 2725 2 96fb0326
-[det] 2750 2 7ba3ab19
-[det] 2775 2 02cb513b
-[det] 2800 2 ef460df8
-[det] 2825 19 6a70ac56
-[det] 2850 19 b49e4023
-[det] 2875 8 24856802
-[det] 2900 8 994fe7fa
-[det] 2925 8 e3b2870e
-[det] 2950 8 b7f99a9e
-[det] 2975 8 ede5a64b
-[det] 3000 8 c86e7699
-[det] 3025 8 5fe57f7e
-[det] 3050 5 0b3a10f1
-[det] 3075 5 eece0076
-[det] 3100 5 cf47afd9
-[det] 3125 5 6430cd4c
-[det] 3150 5 ac91f6f5
-[det] 3175 5 be738f1a
-[det] 3200 7 41e58873
-[det] 3225 7 454764d4
-[det] 3250 7 281376d5
-[det] 3275 7 4cdd7cdf
-[det] 3300 3 271deffc
-[det] 3325 3 efbed251
-[det] 3350 2 9ac1cdad
-[det] 3375 2 40ed056a
-[det] 3400 2 2b70b72c
-[det] 3425 2 82611598
-[det] 3450 2 bea628c3
-[det] 3475 2 1b7479b4
-[det] 3500 2 93a53f5c
-[det] 3525 2 e448cdb7
-[det] 3550 2 3f602854
-[det] 3575 2 9fe9d52a
-[det] 3600 19 aecbee75
-[det] 3625 19 6aefcf8e
-[det] 3650 8 a74870e5
-[det] 3675 8 047f4fcc
-[det] 3700 8 9d6f35aa
-[det] 3725 8 de50a1f0
-[det] 3750 8 6389de5f
-[det] 3775 8 65fec06b
-[det] 3800 8 3e8ec386
-[det] 3825 5 74cfe0f8
-[det] 3850 5 66b4f6f8
-[det] 3875 5 07a73045
-[det] 3900 5 9610aab5
-[det] 3925 7 fd5d969f
-[det] 3950 7 ba7f47d9
-[det] 3975 7 60c75c6b
+[det] 25 13 d9404d5a 811c9dc5
+[det] 50 13 d9404d5a 811c9dc5
+[det] 75 13 d9404d5a 811c9dc5
+[det] 100 13 d9404d5a 811c9dc5
+[det] 125 13 d9404d5a 811c9dc5
+[det] 150 13 d9404d5a 811c9dc5
+[det] 175 13 d9404d5a 811c9dc5
+[det] 200 13 d9404d5a 811c9dc5
+[det] 225 11 9e0a9e3c 811c9dc5
+[det] 250 11 9e0a9e3c 811c9dc5
+[det] 275 11 9e0a9e3c 811c9dc5
+[det] 300 11 9e0a9e3c 811c9dc5
+[detmath] 180 cd7bfecc
+[det] 325 7 fde23180 c820fb20
+[det] 350 7 fde23180 c820fb20
+[det] 375 7 db993659 c820fb20
+[det] 400 7 db993659 c820fb20
+[det] 425 7 db993659 c820fb20
+[det] 450 3 8003433a cb42555a
+[det] 475 3 29c2acb6 5b5ccd34
+[det] 500 2 f98d3fe4 35edfc40
+[det] 525 2 99c62ed4 1697b540
+[det] 550 2 99c62ed4 31af18ba
+[det] 575 2 99c62ed4 138244f2
+[det] 600 2 eda29567 e9c6aa3d
+[det] 625 19 765bbafb 79b23e0f
+[det] 650 19 479e8603 1ca5a4ab
+[det] 675 8 c3cb05bf 26f97c21
+[det] 700 8 c3cb05bf 98f102fa
+[det] 725 8 c3cb05bf 2b6da933
+[det] 750 8 c3cb05bf 75e71050
+[det] 775 8 c3cb05bf 75e71050
+[det] 800 5 2733fbd5 8686ffab
+[det] 825 5 cec7e608 ff71b345
+[det] 850 5 cec7e608 967fd7f7
+[det] 875 5 cec7e608 967fd7f7
+[det] 900 5 c5de853d ea677c5f
+[det] 925 5 c5de853d eddd8c13
+[det] 950 7 74a82a57 5932bf49
+[det] 975 7 74a82a57 820b0621
+[det] 1000 7 74a82a57 8d056e74
+[det] 1025 7 74a82a57 436aabae
+[det] 1050 7 8668a836 726309cc
+[det] 1075 3 0b7282bc ad006fc0
+[det] 1100 2 9640ad82 cb73e2fd
+[det] 1125 2 4c0fd1de 07554316
+[det] 1150 2 4c0fd1de 6561fe6d
+[det] 1175 2 4c0fd1de e4d2c975
+[det] 1200 2 4c0fd1de 6841acd9
+[det] 1225 2 4c0fd1de c329f15c
+[det] 1250 2 4c0fd1de 2fcdb2b9
+[det] 1275 2 7cc5a2da 7f396550
+[det] 1300 19 8a3fd148 57a716a5
+[det] 1325 8 a4e4730a a491d1b8
+[det] 1350 8 a4e4730a 31ff264d
+[det] 1375 8 a4e4730a f313889e
+[det] 1400 8 a4e4730a f320b7f7
+[det] 1425 8 a4e4730a 9ee8f76f
+[det] 1450 8 a4e4730a 3abe3537
+[det] 1475 8 a4e4730a 173d8a2f
+[det] 1500 5 fcb39e47 e6de23a8
+[det] 1525 5 a4e65a9c 3f910360
+[det] 1550 5 a4e65a9c a1d08d82
+[det] 1575 5 a4e65a9c 62f8629e
+[det] 1600 5 e87da7ba b8600f5f
+[det] 1625 5 e87da7ba 4487601d
+[det] 1650 5 4de3bd9d f73c6c15
+[det] 1675 5 4de3bd9d 64fdf653
+[det] 1700 5 a4dc77ae 60811d5e
+[det] 1725 7 00186990 2fcb212e
+[det] 1750 7 00186990 b9eda881
+[det] 1775 7 00186990 589b5383
+[det] 1800 7 d61f2d4d 0dbe2518
+[det] 1825 3 4c770ab4 25ceb535
+[det] 1850 1 93c115b0 3f31d56a
+[det] 1875 1 93c115b0 90e89983
+[det] 1900 2 e4405448 f5848c63
+[det] 1925 2 839ac310 d5fbcba8
+[det] 1950 2 839ac310 4bd9d7a1
+[det] 1975 2 839ac310 909b875e
+[det] 2000 2 839ac310 fea305ad
+[det] 2025 2 93e76819 11fa40d6
+[det] 2050 19 159ccc11 fe39a571
+[det] 2075 19 57f4ca05 a33945b4
+[det] 2100 19 7a5031fc 36024fc6
+[det] 2125 8 505f1efd d9b266a1
+[det] 2150 8 505f1efd fb711e08
+[det] 2175 8 505f1efd d37be49e
+[det] 2200 8 505f1efd 34d4ac1b
+[det] 2225 8 505f1efd 6ebafcfa
+[det] 2250 8 505f1efd 0601844c
+[det] 2275 8 505f1efd 47f641d8
+[det] 2300 5 2751dcc8 51f3224c
+[det] 2325 5 80fe3a69 cf313cd0
+[det] 2350 5 80fe3a69 04f88ecd
+[det] 2375 5 80fe3a69 fea07d1f
+[det] 2400 5 2ee1fe79 d9a732ec
+[det] 2425 5 2ee1fe79 ea6e4034
+[det] 2450 7 3e0539e0 6b29079e
+[det] 2475 7 3e0539e0 218380a4
+[det] 2500 7 3e0539e0 d7e258cc
+[det] 2525 7 3e0539e0 b559fbd2
+[det] 2550 7 d0939807 72a20b40
+[det] 2575 3 38c673c7 ecfae86a
+[det] 2600 2 baa2d92d 882322c1
+[det] 2625 2 fe4c971d 01bdc374
+[det] 2650 2 fe4c971d 998afb2b
+[det] 2675 2 fe4c971d ceed100f
+[det] 2700 2 fe4c971d 479eed2f
+[det] 2725 2 fe4c971d 72ac5449
+[det] 2750 2 fe4c971d 4515d694
+[det] 2775 2 fe4c971d d8c189a4
+[det] 2800 2 68dc0cc8 5f3fc170
+[det] 2825 19 e23d1fa7 4bd522bd
+[det] 2850 19 10cd7a57 e3d08942
+[det] 2875 8 4c399a3e 82bdd238
+[det] 2900 8 d36666ae 7c88477c
+[det] 2925 8 d36666ae 44cf8096
+[det] 2950 8 d36666ae 8a3fa5cc
+[det] 2975 8 d36666ae 827f2cfd
+[det] 3000 8 d36666ae 283379ff
+[det] 3025 8 d36666ae e22f2aac
+[det] 3050 5 5ca408fa 7d7bab2f
+[det] 3075 5 0283a791 ceb889a5
+[det] 3100 5 0283a791 e056f4da
+[det] 3125 5 20f8ceaf 27959b19
+[det] 3150 5 17c098f1 c561d18a
+[det] 3175 5 17c098f1 314012df
+[det] 3200 7 9b5f797c 4e4b6c09
+[det] 3225 7 9b5f797c 47096eaa
+[det] 3250 7 9b5f797c 3efd7975
+[det] 3275 7 9b5f797c 15814ed3
+[det] 3300 3 948abe52 0ff6cdf6
+[det] 3325 3 18a317a6 c7908cfb
+[det] 3350 2 3c3376f0 b4337c53
+[det] 3375 2 ad48b4b0 6812010c
+[det] 3400 2 ad48b4b0 7c2c0bdc
+[det] 3425 2 ad48b4b0 f0617c36
+[det] 3450 2 ad48b4b0 aa3ca063
+[det] 3475 2 ad48b4b0 30356f0c
+[det] 3500 2 ad48b4b0 bd688dcc
+[det] 3525 2 ad48b4b0 57124ccb
+[det] 3550 2 ad48b4b0 29528b7a
+[det] 3575 2 ac79825d e099a189
+[det] 3600 19 f4f471ae d8582565
+[det] 3625 19 ed89c86a 697aaf86
+[det] 3650 8 e18a7b25 46afc342
+[det] 3675 8 e18a7b25 c2b775f7
+[det] 3700 8 e18a7b25 b0a08aed
+[det] 3725 8 e18a7b25 1432d143
+[det] 3750 8 e18a7b25 a6fb26f4
+[det] 3775 8 e18a7b25 2424035e
+[det] 3800 8 e18a7b25 9be394af
+[det] 3825 5 e58b1475 53fd68fd
+[det] 3850 5 52247587 29c061c1
+[det] 3875 5 52247587 b4017716
+[det] 3900 5 53a6986d 8ac15bd0
+[det] 3925 7 9f36cbdd d5f1e68a
+[det] 3950 7 9f36cbdd 1d754bae
+[det] 3975 7 9f36cbdd efd20970

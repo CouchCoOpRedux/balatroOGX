@@ -76,6 +76,9 @@ void flushLog() {
 }
 
 DWORD WINAPI logWriter(LPVOID) {
+#ifdef B360_LIBC_H
+    b360_fpu_init();  // doubles rounded to 53 bits, as on a PC (src/exact/b360_libc.h)
+#endif
     while (g_logRun) {
         WaitForSingleObject(g_logEvent, 250);
         flushLog();
@@ -295,6 +298,9 @@ struct Thread {
 
 static DWORD WINAPI threadTrampoline(LPVOID p) {
     Thread* t = (Thread*)p;
+#ifdef B360_LIBC_H
+    b360_fpu_init();  // doubles rounded to 53 bits, as on a PC (src/exact/b360_libc.h)
+#endif
     t->fn(t->arg);
     return 0;
 }

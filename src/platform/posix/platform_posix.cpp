@@ -225,6 +225,9 @@ struct Thread {
 
 static void* threadTrampoline(void* p) {
     Thread* t = (Thread*)p;
+#ifdef B360_LIBC_H
+    b360_fpu_init();  // doubles rounded to 53 bits, as on a PC (src/exact/b360_libc.h)
+#endif
     t->fn(t->arg);
     return NULL;
 }

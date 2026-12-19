@@ -10,6 +10,9 @@ uses:
 | stb_image, stb_image_write, stb_truetype, stb_vorbis | `third_party/stb` | MIT or public domain (see `third_party/stb/LICENSE`) |
 | miniz 3.0.2 | `third_party/miniz` | MIT (see `third_party/miniz/LICENSE`) |
 | [font8x8](https://github.com/dhepper/font8x8) `font8x8_basic`, the printable characters | `GLYPHS` in `src/lua/boot.lua` | public domain |
+| [double-conversion](https://github.com/google/double-conversion) (commit in `VERSION.txt`) | `third_party/double-conversion`, original Xbox build | BSD-3-Clause (see its `LICENSE`) |
+| [ARM optimized-routines](https://github.com/ARM-software/optimized-routines) `exp`, `log`, `pow` (commit in `VERSION.txt`) | `third_party/aor_math`, original Xbox build | MIT or Apache-2.0 WITH LLVM-exception (see its `LICENSE`) |
+| FreeBSD msun `sin`, `cos`, via [openlibm](https://github.com/JuliaMath/openlibm) (commit in `VERSION.txt`) | `third_party/fdlibm_trig`, original Xbox build | Sun's fdlibm notice and openlibm's licences (see its `LICENSE` and the file's comments) |
 
 The xSDK build also links code fetched at pinned revisions by
 `tools/xsdk/bootstrap.sh` (none of it is in this repository); its
@@ -24,6 +27,15 @@ The xSDK build also links code fetched at pinned revisions by
 | newlib, libgcc, libstdc++ (built by xsdk's toolchain script) | C and C++ runtime | newlib's licences; GPL-3.0 with the GCC Runtime Library Exception |
 
 ## Local modifications
+
+* `third_party/aor_math`: the files are as published; `math_entry.h`,
+  `test_defs.h` and `test_sig.h` are small stand-ins for upstream's build
+  machinery (they name the functions `b360_exp` etc. and drop test markers).
+* `third_party/fdlibm_trig/b360_trig.c`: openlibm's `k_sin.c`, `k_cos.c`,
+  `k_rem_pio2.c`, `e_rem_pio2.c`, `s_sin.c` and `s_cos.c` joined into one
+  file with a small prelude in place of their headers, the kernels made
+  static, shared constants defined once and the public functions named
+  `b360_sin` and `b360_cos`. The arithmetic is unchanged.
 
 * `third_party/lua/src/loadlib.c`: `getenv` is not called on the Xbox 360
   (`_XBOX`), which has no process environment. Marked with a `Balatro360`

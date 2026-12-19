@@ -33,9 +33,19 @@ SRCS = $(wildcard $(R)/src/runtime/*.cpp) \
 	$(LUA_SRC) $(R)/third_party/luabitop/bit.c \
 	$(R)/third_party/miniz/miniz.c $(R)/third_party/miniz/miniz_tdef.c $(R)/third_party/miniz/miniz_tinfl.c
 
+# Exact number parsing/formatting and maths (src/exact/b360_libc.h, docs/OGX.md):
+# nxdk's strtod is a stub, its printf cannot print %f/%g and its pow loses
+# precision. The header is force-included into everything else; these
+# libraries are built as they come.
+EXACT_SRCS := $(R)/src/exact/b360_format.cpp $(R)/src/exact/b360_math.c \
+	$(wildcard $(R)/third_party/double-conversion/*.cc) $(R)/third_party/fdlibm_trig/b360_trig.c \
+	$(addprefix $(R)/third_party/aor_math/,exp.c log.c pow.c exp_data.c log_data.c pow_log_data.c math_err.c)
+SRCS += $(EXACT_SRCS)
+EXACT_OBJS := $(addsuffix .obj,$(basename $(EXACT_SRCS)))
+
 ifeq ($(GFX),nv2a)
 SRCS += $(wildcard $(R)/src/gfx/nv2a/*.cpp)
-CXXFLAGS += -DB360_GFX_NV2A
+GFX_DEFINE := -DB360_GFX_NV2A
 else
 SRCS += $(R)/src/gfx/null/device_null.cpp
 endif
@@ -47,8 +57,12 @@ STAMP += -DB360_VERSION='"$(shell cat $(R)/tools/release/VERSION)"'
 
 INCLUDES := -I$(R)/third_party/lua/src -I$(R)/third_party/luabitop -I$(R)/third_party/stb \
 	-I$(R)/third_party/miniz -I$(R)/src
-CXXFLAGS += -fsigned-char -DB360_OGX -DB360_LUA_C -DLUA_ANSI $(STAMP) -O2 -Wno-unused-parameter
-CFLAGS += -fsigned-char -DB360_OGX -DLUA_ANSI -O2
+# Flags for our own objects only (as target-specific variables, so nxdk's
+# libraries, built by the same make, keep their own).
+APP_OBJS = $(addsuffix .obj,$(basename $(filter-out $(EXACT_SRCS),$(SRCS))))
+FORCE_EXACT := -include $(R)/src/exact/b360_libc.h
+APP_CXXFLAGS := $(FORCE_EXACT) -fsigned-char -DB360_OGX -DB360_LUA_C -DLUA_ANSI $(STAMP) -O2 -Wno-unused-parameter
+APP_CFLAGS := $(FORCE_EXACT) -fsigned-char -DB360_OGX -DLUA_ANSI -O2
 
 ifneq ($(GAME),)
 GEN_XISO = $(XBE_TITLE).iso
@@ -59,6 +73,16 @@ include $(NXDK_DIR)/Makefile
 # Ours first: nxdk's SDL_image has a miniz.h of its own on the include path.
 NXDK_CFLAGS := $(INCLUDES) $(NXDK_CFLAGS)
 NXDK_CXXFLAGS := $(INCLUDES) $(NXDK_CXXFLAGS)
+
+$(APP_OBJS): CXXFLAGS += $(APP_CXXFLAGS) $(GFX_DEFINE)
+$(APP_OBJS): CFLAGS += $(APP_CFLAGS)
+
+# The exact-maths sources, without the forced header.
+$(EXACT_OBJS): CXXFLAGS := -O2 -I$(R)/src/exact -I$(R)/third_party -w
+$(EXACT_OBJS): CFLAGS := -O2 -I$(R)/third_party/aor_math -DHAVE_FAST_FMA=0 -w
+%.obj: %.cc
+	@echo "[ CXX      ] $@"
+	$(VE) $(CXX) $(NXDK_CXXFLAGS) $(CXXFLAGS) -MD -MP -MT '$@' -MF '$(patsubst %.obj,%.cc.d,$@)' -c -o '$@' '$<'
 
 # cxbe, then the title ID (replaces nxdk's recipe for the same target).
 $(OUTPUT_DIR)/default.xbe: main.exe $(OUTPUT_DIR) $(CXBE)

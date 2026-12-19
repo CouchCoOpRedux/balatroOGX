@@ -3,10 +3,17 @@
 -- can be compared frame by frame. Goes in the save folder of a host run with
 -- B360_FIXED_DT and B360_FIXED_TIME set.
 --
--- The checksum covers the run's state (money, hands, the seed's random
--- state) and the exact position, size and rotation of every card and of the
--- run's UI boxes, written with %.17g: a change in any arithmetic on the way,
--- however small, shows up.
+-- Each [det] line has two checksums: the game state (money, hands, the
+-- seed's random state, which cards are where) and the layout (the exact
+-- position, size and rotation of every card and of the run's UI boxes).
+-- Numbers are written with %.17g, so a change in any arithmetic on the way,
+-- however small, shows up. The state checksum must always match; the layout
+-- one also catches last-bit differences in sin/cos/exp, which only move
+-- things on screen.
+--
+-- One [detmath] line, when the run starts, lists blind sizes for antes 1-40 at
+-- every scaling and number_format() of a range of scores: these go through
+-- pow, log10 and %g formatting.
 --
 -- Lua's garbage collector runs a fixed number of steps per frame instead of
 -- for a fixed time (Balatro's nuGC), so the heap, and with it the order of
@@ -19,7 +26,7 @@ local R = {
 	gc_ceiling_mb = 16, -- full collection above this heap size
 }
 
-local frame, cooldown, started = 0, 0, false
+local frame, cooldown, started, mathdone = 0, 0, false, false
 
 -- 32-bit FNV-1a. The multiply by 16777619 (2^24 + 403) is split so it stays
 -- exact in a double.
@@ -41,37 +48,53 @@ local function moveable(m, out)
 	if VT then out[#out + 1] = num(VT.x) .. "," .. num(VT.y) .. "," .. num(VT.w) .. "," .. num(VT.h) .. "," .. num(VT.r) .. "," .. num(VT.scale) end
 end
 
-local function area(a, out)
+local function area(a, state, layout)
 	if not a then return end
-	moveable(a, out)
+	moveable(a, layout)
 	for _, c in ipairs(a.cards or {}) do
-		out[#out + 1] = tostring(c.base and c.base.id) .. tostring(c.config and c.config.center_key)
-		moveable(c, out)
+		state[#state + 1] = tostring(c.base and c.base.id) .. tostring(c.config and c.config.center_key)
+		moveable(c, layout)
 	end
 end
 
 local function checksum()
-	local out = {tostring(G.STATE)}
+	local state, layout = {tostring(G.STATE)}, {}
 	local g = G.GAME
 	if g then
-		out[#out + 1] = num(g.dollars) .. "/" .. num(g.chips) .. "/" .. tostring(g.round) .. "/" ..
+		state[#state + 1] = num(g.dollars) .. "/" .. num(g.chips) .. "/" .. tostring(g.round) .. "/" ..
 			tostring(g.round_resets and g.round_resets.ante)
 		if g.current_round then
-			out[#out + 1] = num(g.current_round.hands_left) .. "/" .. num(g.current_round.discards_left)
+			state[#state + 1] = num(g.current_round.hands_left) .. "/" .. num(g.current_round.discards_left)
 		end
 		if g.pseudorandom then
 			local keys = {}
 			for k in pairs(g.pseudorandom) do keys[#keys + 1] = k end
 			table.sort(keys)
-			for _, k in ipairs(keys) do out[#out + 1] = k .. "=" .. num(g.pseudorandom[k]) end
+			for _, k in ipairs(keys) do state[#state + 1] = k .. "=" .. num(g.pseudorandom[k]) end
 		end
 	end
 	for _, name in ipairs({"hand", "play", "jokers", "consumeables", "deck", "discard", "shop_jokers"}) do
-		area(G[name], out)
+		area(G[name], state, layout)
 	end
-	moveable(G.HUD, out)
-	moveable(G.HUD_blind, out)
-	return fnv(table.concat(out, ";"))
+	moveable(G.HUD, layout)
+	moveable(G.HUD_blind, layout)
+	return fnv(table.concat(state, ";")), fnv(table.concat(layout, ";"))
+end
+
+local function mathline()
+	local out = {}
+	local saved = G.GAME.modifiers.scaling
+	for scaling = 1, 3 do
+		G.GAME.modifiers.scaling = scaling
+		for ante = 1, 40 do out[#out + 1] = num(get_blind_amount(ante)) end
+	end
+	G.GAME.modifiers.scaling = saved
+	local v = 1
+	for i = 1, 60 do
+		out[#out + 1] = number_format(v) .. "|" .. tostring(v)
+		v = v * 3.7
+	end
+	return #out .. " " .. string.format("%08x", fnv(table.concat(out, ";")))
 end
 
 local function busy()
@@ -152,7 +175,12 @@ local function wrap(orig)
 		orig(dt)
 		frame = frame + 1
 		if frame % R.every == 0 and G and G.STATE then
-			print(string.format("[det] %d %s %08x", frame, tostring(G.STATE), checksum()))
+			local s, l = checksum()
+			print(string.format("[det] %d %s %08x %08x", frame, tostring(G.STATE), s, l))
+		end
+		if started and not mathdone and G.GAME and G.GAME.modifiers then
+			mathdone = true
+			print("[detmath] " .. mathline())
 		end
 		if cooldown > 0 then
 			cooldown = cooldown - 1

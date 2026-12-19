@@ -8,6 +8,8 @@ stages below. What was recovered from the first version is in
 2. Boot on the console: the nxdk platform layer (done; no picture or sound
    yet, see below)
 3. Exact maths and number formatting, so seeds and scores match the PC
+   (number formatting, parsing and maths done; the rest of stage 3, the
+   faster fixed-point paths the first port had, comes with stage 7)
 4. NV2A renderer, basic
 5. First start (from Balatro.exe) and audio
 6. Renderer: background, editions, flames
@@ -37,6 +39,45 @@ Differences from the 360 build:
 - `LUA_ANSI`: no dynamic library loading.
 - The title ID is 0x494E0001 ("IN" 0001), written by
   `tools/ogx/set_titleid.py` after cxbe.
+- Exact number parsing, formatting and maths (`src/exact`, next section).
+
+## Exact maths
+
+nxdk's C library gets numbers wrong in ways Balatro notices: `strtod` is a
+stub that stops the program (every number in the game's Lua goes through
+it), `printf` prints nothing for `%f`, `%e` and `%g` (`tostring`,
+`string.format`, the seed code's `%.13f`), and `pow` goes through a float,
+so blind sizes past ante 8 would come out wrong. `src/exact/b360_libc.h` is
+force-included into every source of the Xbox build and maps these names onto
+exact versions:
+
+| Functions | From |
+|---|---|
+| `strtod`, `atof`, `strtof` | `src/exact/b360_format.cpp`: correctly rounded, using Google's [double-conversion](https://github.com/google/double-conversion) |
+| `snprintf`, `sprintf`, `vsnprintf`, `vsprintf` | `src/exact/b360_format.cpp`: `%f %e %g` worked out from the double's exact value, halfway cases to even (as glibc); the other conversions go to nxdk's one at a time |
+| `pow`, `exp`, `log` | `third_party/aor_math`: [ARM's routines](https://github.com/ARM-software/optimized-routines), the ones glibc uses |
+| `log10` | `src/exact/b360_math.c`: glibc's formula on top of that `log` |
+| `sin`, `cos` | `third_party/fdlibm_trig`: FreeBSD's, via [openlibm](https://github.com/JuliaMath/openlibm) |
+
+The Pentium III does double arithmetic on the x87 FPU (it has SSE, used for
+floats, but not SSE2). The x87 normally keeps 64-bit mantissas, which
+changes results; every game thread sets it to round doubles to 53 bits
+(`b360_fpu_init()`, control word 0x027F), which makes x87 arithmetic give the
+same results as SSE2. ARM's routines are built without fused multiply-adds
+(nxdk's `math.h` claims a fast `fma`, but its `fma` is a stub).
+
+Checked on the host (`tests/ogx/exact/run.sh` reruns the first two):
+
+- Formatting and parsing: 11.2 million formats and parses of random,
+  integer, tie-prone and seed-like values, 27 formats, against glibc, 64-bit
+  and 32-bit x87: no differences.
+- Maths: 6 million calls, 32-bit x87 against 64-bit SSE2: identical. Against
+  the host's glibc, `pow`/`exp`/`log`/`log10` differ in the last bit for
+  0.002–0.07% of inputs (glibc uses fused multiply-adds on CPUs that have
+  them; built that way, ARM's routines match it exactly), and `sin`/`cos`
+  for 3% (glibc's are correctly rounded, FreeBSD's within one unit).
+- The replay below: game state and the blind-size/number-format line are
+  identical to the host's for all 4000 frames.
 
 ## On the console
 
@@ -80,12 +121,11 @@ and settings (`B360_OGX`, reported as "Xbox (nxdk)"), 32-bit, without
 rendering: `out/ogx-sim/b360`, run like the host build
 ([HOST_TESTING.md](HOST_TESTING.md)).
 
-Like the console, a 32-bit GCC build does double arithmetic on the x87 FPU,
-with 80-bit intermediates (the Pentium III has no SSE2). That changes
-results: the replay below diverges from the host's from the first hands.
-Built with SSE2 doubles instead, everything else the Xbox build does (1x
-textures, the collector, no sound, 32-bit) plays exactly like the host.
-Stage 3 makes the x87 arithmetic match.
+It is built like the Pentium III (`-march=pentium3 -mfpmath=sse`: floats in
+SSE, doubles on the x87) with the exact maths (`EXACT=1`, which any host
+build can also use) and sets the x87 to 53 bits as the console does. Without
+the 53-bit setting its replay diverged from the host's within the first
+hands.
 
 ## Deterministic replay
 
@@ -96,11 +136,21 @@ cmp /tmp/replay/det.txt tests/ogx/replay/expected_1.0.1o.txt
 ```
 
 Plays a run with a fixed seed and frame time (`tests/ogx/replay`), with the
-1x textures as on the Xbox (the 2x set gives the same checksums), printing a checksum of the game's state every 25 frames: the
-run's money, hands and random state, and the exact position, size and
-rotation of every card and HUD box. Two builds play identically if their
-checksums match; a change in any arithmetic on the way shows up.
-`expected_1.0.1o.txt` is the host build's result with Balatro 1.0.1o (from
-`tools/prepare_game.py`); the null and OpenGL builds match it.
-`tools/ogx/replay.sh OUT FRAMES out/ogx-sim/b360` replays with the Xbox's
-code paths.
+1x textures as on the Xbox (the 2x set gives the same checksums). Every 25
+frames it prints two checksums: the game state (money, hands, the seed's
+random state, which cards are where) and the layout (the exact position,
+size and rotation of every card and HUD box). When the run starts, a
+`[detmath]` line checks blind sizes for antes 1–40 at every stake scaling
+and `number_format` of a range of scores. Two builds play identically if
+their checksums match; a change in any arithmetic on the way shows up.
+
+With Balatro 1.0.1o (from `tools/prepare_game.py`):
+
+- `expected_1.0.1o.txt`: the host build (the C library's maths); the null
+  and OpenGL builds match it.
+- `expected_1.0.1o_exact.txt`: `make ogx-sim` and any `EXACT=1` host build
+  (the Xbox's maths): `tools/ogx/replay.sh OUT 4000 out/ogx-sim/b360`.
+
+The two have the same game state and `[detmath]` line; 9 of the 159 layout
+checksums differ, all from `sin`/`cos` differing in the last bit (cards move
+by far less than a pixel), and the game state never does.
