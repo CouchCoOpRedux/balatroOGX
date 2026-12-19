@@ -9,10 +9,11 @@ stages below. What was recovered from the first version is in
 3. Exact maths and number formatting, so seeds and scores match the PC
    (number formatting, parsing and maths done; the rest of stage 3, the
    faster fixed-point paths the first port had, comes with stage 7)
-4. NV2A renderer, basic (in testing: the game is drawn, Balatro's shaders
-   approximated, see [Renderer](#renderer))
-5. First start (from Balatro.exe) and audio
-6. Renderer: background, editions, flames
+4. NV2A renderer, basic (done: 45 minutes on the console without a fault)
+5. First start (from Balatro.exe) and audio (in testing, see
+   [First start](#first-start) and [Sound](#sound))
+6. Renderer: background, editions, flames, CRT (in testing, see
+   [Renderer](#renderer))
 7. Speed: interpreter, native movement, memory
 8. Profiling and release
 
@@ -86,6 +87,7 @@ Checked on the host (`tests/ogx/exact/run.sh` reruns the first two):
 | Path | What |
 |---|---|
 | `D:\game\` | the game's files (D: is default.xbe's folder) |
+| `D:\game\ogx\` | the sound and effect files made on first start |
 | `E:\BalatroOGX\save\` | saves |
 | `E:\BalatroOGX\log.txt` | this run's log; `log_prev.txt` the one before |
 
@@ -108,50 +110,122 @@ What the build changes for 64 MB (`B360_OGX`; `src/lua/hooks.lua` and
   `B360_MEMORY_RESERVE`).
 - The game's long sounds (fire loops, organ, intro) stream as its music
   does, saving 32 MB.
-- For now, no sound at all (`B360_SOUND = true` in `b360_config.lua` turns
-  it on to try): the short effects decoded and the music's encoded bytes
-  still take ~26 MB. Stage 5 brings the formats the first port used (ADPCM
-  effects, music streamed from disk).
+- Sound from the files made on first start (next sections) rather than
+  Balatro's Ogg files: decoded effects and the music's encoded bytes would
+  take ~26 MB; streamed from disk they take about 2.5 MB.
 
 With those, the Lua and C heaps peak around 20 MB in the replay (28 MB taken
 from the system), measured with `make ogx-sim`.
+
+### First start
+
+The player copies `Balatro.exe` (or `Balatro.love`) beside `default.xbe`;
+there is no game folder to make on a PC. On the first start
+(`src/runtime/prepare.cpp`, drawn as a loading screen by `boot.lua`):
+
+1. The game's files are unpacked into `game\` (`game_unpack.cpp`, which
+   reads the archive in pieces: the 56 MB file never has to fit in memory).
+2. `src/runtime/ogx_prep.cpp` makes the files below in `game\ogx\` from the
+   game's own, and writes a commented `b360_config.lua` if there is none.
+3. `Balatro.exe` is deleted, last: if the power goes in between, the next
+   start does it all again. A game folder from an earlier test build, with no
+   `Balatro.exe` and no complete `ogx\` folder, has step 2 done again.
+
+| File | What |
+|---|---|
+| `music.pcm` | the five music stems interleaved, 44.1 kHz stereo 16-bit (153 MB) |
+| `ambient*.pcm` | the fire and organ loops, 22.05 kHz mono |
+| `sfx.bin` | the 71 short effects, 24 kHz IMA ADPCM in 1024-byte blocks (1.5 MB) |
+| `bgfield2.bin` | `background.fs`'s paint field: 156 frames of 212x212 (6 a second, a 26-second loop) |
+| `flame.bin` | `flame.fs`'s moving noise: 240 frames of 60x60 (15 a second) |
+| `prepared.txt` | written last: the folder is complete |
+
+The sound is resampled with a windowed-sinc filter; the background and
+flame files are the shaders' own loops worked out on the CPU. On `make ogx-sim` the
+whole first start takes 8 seconds (the background field 4.6 of them); the
+console's CPU is much slower, so expect a few minutes there.
+
+### Sound
+
+`src/runtime/ogx_sound.cpp`, mixed by `l_audio.cpp` as on the other builds:
+
+- Music and ambience stream from their `.pcm` files: a reader thread fills
+  4096-frame blocks two ahead of the mixer (12 blocks for the music, about
+  1 MB, 6 for each ambient loop). A block that isn't read in time plays as
+  silence rather than stalling the game.
+- Effects are decoded from `sfx.bin` a block at a time as they play.
+- Voices quieter than 1/65536 are skipped.
+- `B360_SOUND = false` in `b360_config.lua` turns sound off. Without the
+  `ogx\` files (`prepared.txt` missing) there is no sound.
+
+Checked against the host build playing Balatro's own Ogg files: loudness
+within 1–2%, frequency bands within 0.3 dB below 3 kHz and 2 dB above.
 
 ## Renderer
 
 `src/gfx/nv2a/device_nv2a.cpp`, on nxdk's pbkit, at 640x480:
 
 - Vertices go into the push buffer as inline arrays: position in pixels,
-  colour, texture coordinate in texels (linear textures take unnormalised
-  coordinates). A three-instruction vertex program passes them through;
-  with a two-component position the GPU fills in z = 0 and w = 1, so the
-  position is the screen position. Its source, compiled with nxdk's `cgc`
-  and `vp20compiler` into the words in `kVertexProgram`:
+  colour, texture coordinates in texels (linear textures take unnormalised
+  coordinates), and for some effects a second texture coordinate. A
+  four-instruction vertex program passes them through; with a two-component
+  position the GPU fills in z = 0 and w = 1, so the position is the screen
+  position. Its source, compiled with nxdk's `cgc` and `vp20compiler` into
+  the words in `kVertexProgram`:
 
   ```
-  struct vIn  { float4 pos : POSITION; float4 col : COLOR; float4 tex : TEXCOORD0; };
-  struct vOut { float4 pos : POSITION; float4 col : COLOR; float4 tex0 : TEXCOORD0; };
-  vOut main(vIn I) { vOut o; o.pos = I.pos; o.col = I.col; o.tex0 = I.tex; return o; }
+  struct vIn  { float4 pos : POSITION; float4 col : COLOR; float4 t0 : TEXCOORD0; float4 t1 : TEXCOORD1; };
+  struct vOut { float4 pos : POSITION; float4 col : COLOR; float4 t0 : TEXCOORD0; float4 t1 : TEXCOORD1; };
+  vOut main(vIn I) { vOut o; o.pos = I.pos; o.col = I.col; o.t0 = I.t0; o.t1 = I.t1; return o; }
   ```
 - Textures are linear A8B8G8R8, the RGBA byte order love.graphics hands
   over, so uploads are row copies (pitch padded to 64 bytes). Linear
   textures have no mipmaps and only clamp at their edges.
-- Two register-combiner stages compute texture x vertex colour x C0. C0 is
-  white for ordinary drawing and stands in for the simplest part of each of
-  Balatro's shaders until stage 6:
-
-  | Shader | Drawn as |
-  |---|---|
-  | `dissolve` and the editions (any shader with a `shadow` uniform) | the card; shadows black at 30%; burning cards fade out |
-  | `background`, `splash` | a plain colour from their `colour_1`/`colour_2` |
-  | `flash` | the splash's white-out at its end |
-  | `flame` | not drawn |
-  | the rest (`CRT`, `vortex`, `skew`, ...) | as without a shader |
+- Register-combiner setups (`Comb` in the source) do the per-pixel
+  arithmetic, with up to two textures: texture x vertex colour x C0 for
+  ordinary drawing, and one setup for each kind of effect below.
 - Canvases are pbkit's extra frame buffers (one: Balatro draws into one
   screen-sized canvas, `G.CANVAS`). They are read as X8R8G8B8, i.e. opaque:
   the NV2A has one blend function for colour and alpha, so a canvas's alpha
   channel doesn't come out as LÖVE's would, and Balatro's is opaque.
 - The push buffer is 1 MB; a frame resets to its start part-way if it would
   outgrow it. Frames are triple-buffered and flipped at vblank (pbkit).
+
+Balatro's GLSL shaders can't run on the NV2A. Each is drawn by a stand-in:
+what the combiners can do they do per pixel; the rest is worked out on the
+CPU (`nv2a_effects.cpp`) for a few thousand points a frame and handed over as
+small textures, 256-entry colour ramps and mesh coordinates.
+
+| Shader | Drawn as |
+|---|---|
+| `background` | the paint field from `bgfield2.bin` (two frames crossfaded), coloured through a ramp made from the shader's colours, contrast and spin; drawn on a 24x18 mesh whose texture coordinates follow the swirl |
+| `splash` | the same field and mesh with the splash's swirl, smoke ramp and flash |
+| `CRT` | the bulge and dark edge on a mesh (dense at the edges); the tone curve (contrast, scanlines, noise and bloom at their average) as scale and bias in the combiners. The scanlines themselves and the bloom's glow are left out |
+| `flame` | each flame coloured on the CPU from its `flame.bin` noise frame into a 60x60 texture |
+| `polychrome` | the card's lightness with a rainbow from a pattern (made on the CPU once a frame, 24x32) |
+| `holo`, `foil` | the card plus a pattern laid over it in its own coordinates |
+| `voucher`, `booster`, `negative_shine` | the shine pattern over the card |
+| `negative` | lightness turned over and hue reflected, as one matrix (a reflection about the grey axis) applied to 1 − colour in the combiners, plus the shader's grey |
+| `debuff` | the red cross pattern over the card |
+| `played`, `hologram` | the card tinted by a constant |
+| `vortex` | the run-start card's corners twisted as the vertex shader does (in the sprite's own pixel coordinates, recovered from its texture coordinates) |
+| `flash` | the splash's white-out at its end |
+| `dissolve` (every card shader shares it) | shadows black at 30%; burning cards fade out instead of burning |
+| the rest (`skew`, ...) | as without a shader |
+
+The patterns use the first card's settings each frame (Balatro varies them a
+little per card by rotation). Each shader's stand-in is logged once
+(`[nv2a] shader polychrome: drawn as polychrome`). Without the `ogx\` files
+the background and splash are a plain colour and the flames aren't drawn,
+as in stage 4.
+
+The CPU-made textures come from a pool of up to 48 (`[nv2a] effect
+textures:` in the log if it runs out), each reused once the GPU can no
+longer be reading it (three frames later); a coloured background frame is
+kept while its colours and frame number are unchanged, so the background
+is recoloured about six times a second. The two files are streamed by a
+reader thread into a few frame slots (six of the background's 44 KB frames,
+eight of the flames'); a frame not read yet is drawn as the one before.
 
 Memory: the two splash logos get quarter-size textures
 (`love.graphics._b360_shrinkImage`, set in `hooks.lua`; they are drawn a
@@ -162,8 +236,10 @@ become textures only if drawn (`love.graphics._b360_lazyImage`). In the
 simulated replay, through a shop and a boss blind, textures then peak at
 about 19 MB instead of 34; with pbkit's buffers (three 640x480 frame
 buffers, its depth buffer and the canvas, 6 MB) and the push buffer, the
-renderer takes about 26 MB. `[nv2a] textures:` lines in the log show the
-total, and free memory, as it grows.
+renderer takes about 26 MB. The effects add about 1.5 MB (a few coloured
+background frames at 190 KB each, flames and patterns, and the streamed
+frames). `[nv2a] textures:` lines in the log show the total, and free
+memory, as it grows.
 
 ## Testing without a console
 
@@ -176,7 +252,8 @@ rendering: `out/ogx-sim/b360`, run like the host build
 (`src/gfx/nv2a/sim`, behind pbkit's API; needs nxdk's headers): it runs the
 renderer's push buffer as written, reports on stderr anything it doesn't
 expect (unknown methods, malformed blocks, overflows, depth test or culling
-left on, the wrong vertex program), and `B360_NV2A_SHOTS=<folder>` saves
+left on, the wrong vertex program; texture stages 0 and 1, the general and
+final combiners and blending are simulated), and `B360_NV2A_SHOTS=<folder>` saves
 the shown frame as a PNG every `B360_NV2A_SHOT_EVERY` frames (60). It checks
 the renderer's bookkeeping, not how real hardware rounds, and is slow (about
 two frames a second).

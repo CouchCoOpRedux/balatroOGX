@@ -77,7 +77,7 @@ else ifeq ($(GFX),nv2a)
 # The original Xbox's renderer on a software NV2A (src/gfx/nv2a/sim), for
 # checking it on a PC. Needs nxdk's register names (lib/pbkit/nv_regs.h).
 NXDK_DIR ?= ../xbox/nxdk
-RUNTIME_SRC += src/gfx/nv2a/device_nv2a.cpp src/gfx/nv2a/sim/nv2a_sim.cpp
+RUNTIME_SRC += src/gfx/nv2a/device_nv2a.cpp src/gfx/nv2a/nv2a_effects.cpp src/gfx/nv2a/sim/nv2a_sim.cpp
 CXXFLAGS += -DB360_NV2A_SIM -I$(NXDK_DIR)/lib/pbkit
 LIBS := -lpthread -lm
 else

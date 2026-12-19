@@ -112,7 +112,8 @@ std::vector<float> g_inline;
 const uint32_t kExpectedProgram[] = {
     0x00000000, 0x0020001b, 0x0836106c, 0x2070f800,
     0x00000000, 0x0020061b, 0x0836106c, 0x2070f818,
-    0x00000000, 0x0020121b, 0x0836106c, 0x2070f849,
+    0x00000000, 0x0020121b, 0x0836106c, 0x2070f848,
+    0x00000000, 0x0020141b, 0x0836106c, 0x2070f851,
 };
 
 inline uint32_t reg(uint32_t method) { return g_regs[method / 4]; }
@@ -147,26 +148,28 @@ Vec4 texel(uint32_t base, uint32_t pitch, uint32_t fmt, int x, int y) {
     return c;
 }
 
-Vec4 sampleTex0(float u, float v) {
+// Texture stage s's registers are 64 bytes apart.
+Vec4 sampleTex(int s, float u, float v) {
     Vec4 none = {0, 0, 0, 0};
-    uint32_t ctl0 = reg(NV097_SET_TEXTURE_CONTROL0);
+    uint32_t o = (uint32_t)s * 64;
+    uint32_t ctl0 = reg(NV097_SET_TEXTURE_CONTROL0 + o);
     if (!(ctl0 & NV097_SET_TEXTURE_CONTROL0_ENABLE)) return none;
-    uint32_t fmtReg = reg(NV097_SET_TEXTURE_FORMAT);
+    uint32_t fmtReg = reg(NV097_SET_TEXTURE_FORMAT + o);
     uint32_t fmt = (fmtReg >> 8) & 0xFF;
     uint32_t dims = (fmtReg >> 4) & 0xF;
     if (dims != 2) problem("texture is not 2D", fmtReg);
     if ((fmtReg & 3) != 1 && (fmtReg & 3) != 2) problem("texture context DMA not A or B", fmtReg);
-    uint32_t base = reg(NV097_SET_TEXTURE_OFFSET);
-    uint32_t pitch = reg(NV097_SET_TEXTURE_CONTROL1) >> 16;
-    uint32_t rect = reg(NV097_SET_TEXTURE_IMAGE_RECT);
+    uint32_t base = reg(NV097_SET_TEXTURE_OFFSET + o);
+    uint32_t pitch = reg(NV097_SET_TEXTURE_CONTROL1 + o) >> 16;
+    uint32_t rect = reg(NV097_SET_TEXTURE_IMAGE_RECT + o);
     int w = (int)(rect >> 16), h = (int)(rect & 0xFFFF);
     if (pitch & 63) problem("texture pitch not a multiple of 64", pitch);
     if (w <= 0 || h <= 0) { problem("texture size zero", rect); return none; }
     if (base + (size_t)(h - 1) * pitch + (size_t)w * 4 > kArena) { problem("texture beyond memory", base); return none; }
     if ((uint32_t)w * 4 > pitch) problem("texture wider than its pitch", rect);
-    uint32_t addr = reg(NV097_SET_TEXTURE_ADDRESS);
+    uint32_t addr = reg(NV097_SET_TEXTURE_ADDRESS + o);
     if ((addr & 0xF) != 3 || ((addr >> 8) & 0xF) != 3) problem("texture address mode not simulated", addr);
-    uint32_t filt = reg(NV097_SET_TEXTURE_FILTER);
+    uint32_t filt = reg(NV097_SET_TEXTURE_FILTER + o);
     uint32_t mag = (filt >> 24) & 0xF;  // same filter both ways in practice
     if (mag == 1) {
         int x = (int)floorf(u), y = (int)floorf(v);
@@ -330,14 +333,17 @@ Vec4 finalCombiner(CombRegs& R) {
     return o;
 }
 
-Vec4 shade(const Vec4& diffuse, float u, float v) {
+Vec4 shade(const Vec4& diffuse, float u, float v, float u1, float v1) {
     CombRegs R;
     memset(&R, 0, sizeof R);
     R.r[4] = diffuse;
     uint32_t program = reg(NV097_SET_SHADER_STAGE_PROGRAM);
-    if ((program & 0x1F) == NV097_SET_SHADER_STAGE_PROGRAM_STAGE0_2D_PROJECTIVE) R.r[8] = sampleTex0(u, v);
+    if ((program & 0x1F) == NV097_SET_SHADER_STAGE_PROGRAM_STAGE0_2D_PROJECTIVE) R.r[8] = sampleTex(0, u, v);
     else if (program & 0x1F) problem("texture shader program not simulated", program);
-    if (program & ~0x1Fu) problem("texture stages 1-3 not simulated", program);
+    uint32_t p1 = (program >> 5) & 0x1F;
+    if (p1 == NV097_SET_SHADER_STAGE_PROGRAM_STAGE1_2D_PROJECTIVE) R.r[9] = sampleTex(1, u1, v1);
+    else if (p1) problem("texture shader program not simulated", program);
+    if (program & ~0x3FFu) problem("texture stages 2-3 not simulated", program);
     R.r[0xC].a = R.r[8].a;  // spare0.a starts as texture 0's alpha
     uint32_t count = reg(NV097_SET_COMBINER_CONTROL) & 0xFF;
     if (count < 1 || count > 8) { problem("combiner count not 1-8", count); count = 1; }
@@ -408,7 +414,7 @@ bool insideClip(int x, int y) {
 struct SimVertex {
     float x, y;
     Vec4 col;
-    float u, v;
+    float u, v, u1, v1;
 };
 
 void checkDrawState() {
@@ -452,7 +458,8 @@ void triangle(const SimVertex& a, const SimVertex& b, const SimVertex& c) {
                         a.col.b * w0 + b.col.b * w1 + c.col.b * w2, a.col.a * w0 + b.col.a * w1 + c.col.a * w2};
             col.r = clamp01(col.r); col.g = clamp01(col.g); col.b = clamp01(col.b); col.a = clamp01(col.a);
             float u = a.u * w0 + b.u * w1 + c.u * w2, v = a.v * w0 + b.v * w1 + c.v * w2;
-            writePixel(x, y, shade(col, u, v));
+            float u1 = a.u1 * w0 + b.u1 * w1 + c.u1 * w2, v1 = a.v1 * w0 + b.v1 * w1 + c.v1 * w2;
+            writePixel(x, y, shade(col, u, v, u1, v1));
         }
 }
 
@@ -482,6 +489,7 @@ void drawInline() {
             if (i == 0) { v.x = f[0]; v.y = f[1]; }
             else if (i == 3) { v.col.r = f[0]; v.col.g = size[i] > 1 ? f[1] : 0; v.col.b = size[i] > 2 ? f[2] : 0; v.col.a = size[i] > 3 ? f[3] : 1; }
             else if (i == 9) { v.u = f[0]; v.v = size[i] > 1 ? f[1] : 0; }
+            else if (i == 10) { v.u1 = f[0]; v.v1 = size[i] > 1 ? f[1] : 0; }
             else problem("vertex attribute slot not used by the passthrough program", i);
             f += size[i];
         }
