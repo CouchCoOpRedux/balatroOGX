@@ -8,7 +8,7 @@
 # player's Balatro.exe copied beside it. For testing, GAME=<a prepared game
 # folder> also copies one into bin/game and makes Balatro OGX.iso for xemu.
 #
-# GFX picks the renderer: null (no drawing; boots and logs) or nv2a.
+# GFX picks the renderer: nv2a (the default) or null (no drawing; boots and logs).
 #
 # nxdk compiles each source next to itself (.obj and .d files, ignored by
 # git); `make -f Makefile.nxdk clean` removes them.
@@ -20,7 +20,7 @@ XBE_TITLEID = 0x494E0001
 NXDK_DIR ?= $(CURDIR)/../xbox/nxdk
 NXDK_CXX = y
 NXDK_SDL = y
-GFX ?= null
+GFX ?= nv2a
 
 R := $(CURDIR)
 # Lua is compiled as C here (Lua errors longjmp), not as C++ like on the host:

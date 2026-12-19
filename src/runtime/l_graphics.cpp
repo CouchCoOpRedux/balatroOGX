@@ -24,6 +24,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <map>
+#include <set>
 
 namespace rt {
 
@@ -1151,10 +1152,67 @@ void reclaimMemory(lua_State* L) {
 const size_t kLazyImageBytes = 1024 * 1024;
 
 // newImage(path | FileData | ImageData [, settings])
+// Extension: love.graphics._b360_shrinkImage(path, factor): images loaded
+// from path from now on get a texture 1/factor the size (box filtered,
+// weighted by alpha), drawn exactly as before (sizes and quads stay the
+// image's own). For pictures shown far smaller than they are: the original
+// Xbox shrinks Balatro's two splash logos (10 MB of texture) this way.
+std::map<std::string, int> g_shrinkImages;
+
+// Extension: love.graphics._b360_lazyImage(path): an image loaded from path
+// from now on is decoded and given a texture only when first drawn (as small
+// images from Mods are). The original Xbox uses it for Balatro's alternative
+// sheets (the high-contrast deck, the other title logo), which a game shows
+// only if that option is picked.
+std::set<std::string> g_lazyImages;
+
+int w_lazyImage(lua_State* L) {
+    g_lazyImages.insert(luax_checkstring(L, 1));
+    return 0;
+}
+
+int w_shrinkImage(lua_State* L) {
+    std::string path = luax_checkstring(L, 1);
+    int f = (int)luaL_checknumber(L, 2);
+    if (f > 1) g_shrinkImages[path] = f;
+    else g_shrinkImages.erase(path);
+    return 0;
+}
+
+// The image at 1/f size (ceil), each texel the alpha-weighted average of
+// the f x f block it covers.
+void shrinkPixels(const u8* src, int w, int h, int f, std::vector<u8>& out, int& ow, int& oh) {
+    ow = (w + f - 1) / f;
+    oh = (h + f - 1) / f;
+    out.assign((size_t)ow * oh * 4, 0);
+    for (int y = 0; y < oh; ++y)
+        for (int x = 0; x < ow; ++x) {
+            unsigned long r = 0, g = 0, b = 0, a = 0, n = 0;
+            for (int yy = y * f; yy < y * f + f && yy < h; ++yy)
+                for (int xx = x * f; xx < x * f + f && xx < w; ++xx) {
+                    const u8* p = src + ((size_t)yy * w + xx) * 4;
+                    r += (unsigned long)p[0] * p[3];
+                    g += (unsigned long)p[1] * p[3];
+                    b += (unsigned long)p[2] * p[3];
+                    a += p[3];
+                    ++n;
+                }
+            u8* o = &out[((size_t)y * ow + x) * 4];
+            if (a) {
+                o[0] = (u8)((r + a / 2) / a);
+                o[1] = (u8)((g + a / 2) / a);
+                o[2] = (u8)((b + a / 2) / a);
+            }
+            o[3] = (u8)((a + n / 2) / n);
+        }
+}
+
 int w_newImage(lua_State* L) {
     int w = 0, h = 0, comp = 0;
     u8* pixels = NULL;
     std::string name;
+    std::vector<u8> file;
+    bool lazyPath = false;
     Ref<ImageData> given((ImageData*)luax_toobject(L, 1, "ImageData"));
     if (given.get()) {
         if (!given->pixels()) return luaL_error(L, "Could not decode image %s again", given->sourceName.c_str());
@@ -1163,7 +1221,6 @@ int w_newImage(lua_State* L) {
         name = given->sourceName;
     } else {
         const std::vector<u8>* bytes = NULL;
-        std::vector<u8> file;
         std::string path;
         if (!toFileBytes(L, 1, bytes, path)) {
             path = luax_checkstring(L, 1);
@@ -1171,8 +1228,14 @@ int w_newImage(lua_State* L) {
                 return luaL_error(L, "Could not open file %s. Does not exist.", path.c_str());
             bytes = &file;
         }
-        if (!bytes->empty()) pixels = stbi_load_from_memory(&(*bytes)[0], (int)bytes->size(), &w, &h, &comp, 4);
-        if (!pixels) return luaL_error(L, "Could not decode image %s: %s", path.c_str(), stbi_failure_reason());
+        if (!bytes->empty() && g_lazyImages.count(path) &&
+            stbi_info_from_memory(&(*bytes)[0], (int)bytes->size(), &w, &h, &comp)) {
+            if (bytes != &file) file = *bytes;  // kept until it is drawn
+            lazyPath = true;
+        } else {
+            if (!bytes->empty()) pixels = stbi_load_from_memory(&(*bytes)[0], (int)bytes->size(), &w, &h, &comp, 4);
+            if (!pixels) return luaL_error(L, "Could not decode image %s: %s", path.c_str(), stbi_failure_reason());
+        }
         name = path;
     }
     bool mipmaps = false;
@@ -1195,6 +1258,14 @@ int w_newImage(lua_State* L) {
     img->ph = h;
     img->dpi = dpi;
     img->mipmaps = mipmaps;
+    if (lazyPath) {
+        img->mipmaps = false;
+        img->lazyFile.swap(file);
+        img->lazyName = name;
+        luax_pushobject(L, "Image", img);
+        img->release();
+        return 1;
+    }
     if (given.get() && !mipmaps && !given->changed && !given->source.empty() && fromMods(name) &&
         (size_t)w * h * 4 <= kLazyImageBytes) {
         img->lazyFile = given->source;
@@ -1204,13 +1275,22 @@ int w_newImage(lua_State* L) {
         img->release();
         return 1;
     }
-    img->tex = g_dev->createTexture(w, h, pixels ? pixels : &given->px[0], mipmaps);
+    const u8* texPixels = pixels ? pixels : &given->px[0];
+    int texW = w, texH = h;
+    std::vector<u8> shrunk;
+    std::map<std::string, int>::const_iterator sh = g_shrinkImages.find(name);
+    if (sh != g_shrinkImages.end()) {
+        shrinkPixels(texPixels, w, h, sh->second, shrunk, texW, texH);
+        texPixels = &shrunk[0];
+        plat::log("[graphics] %s: %dx%d texture for a %dx%d image", name.c_str(), texW, texH, w, h);
+    }
+    img->tex = g_dev->createTexture(texW, texH, texPixels, mipmaps);
     if (!img->tex) {
         // Out of memory: what the garbage collector and the renderer hold for
         // freeing goes now, and it's tried again.
         plat::log("[graphics] no memory for %s (%dx%d): collecting and trying again", name.c_str(), w, h);
         reclaimMemory(L);
-        img->tex = g_dev->createTexture(w, h, pixels ? pixels : &given->px[0], mipmaps);
+        img->tex = g_dev->createTexture(texW, texH, texPixels, mipmaps);
     }
     if (pixels) stbi_image_free(pixels);
     if (!img->tex) {
@@ -2409,7 +2489,7 @@ const luaL_Reg kFuncs[] = {
     {"_b360_newParticleList", w_newParticleList}, {"_b360_particlesAdopt", w_particlesAdopt},
     {"_b360_particlesMove", w_particlesMove}, {"_b360_particlesDraw", w_particlesDraw},
     {"_b360_unloadImages", w_unloadImages}, {"_b360_freeMemory", w_freeMemory},
-    {"_b360_memory", w_memory}, {"_b360_trimLuaHeap", w_trimLuaHeap},
+    {"_b360_memory", w_memory}, {"_b360_shrinkImage", w_shrinkImage}, {"_b360_lazyImage", w_lazyImage}, {"_b360_trimLuaHeap", w_trimLuaHeap},
     {"setStencilTest", w_none}, {"stencil", w_none}, {"flushBatch", w_none}, {"discard", w_none},
     {NULL, NULL}};
 

@@ -18,6 +18,13 @@ void shutdownAudio();
 
 namespace {
 
+// The name the log uses: this fork's on the original Xbox, Balatro360's elsewhere.
+#ifdef B360_OGX
+const char* const kProductName = "BalatroOGX";
+#else
+const char* const kProductName = "Balatro360";
+#endif
+
 int luaPrint(lua_State* L) {
     int n = lua_gettop(L);
     std::string line;
@@ -120,7 +127,7 @@ int run(int argc, char** argv) {
     const char* commit = B360_SOURCE_COMMIT[0] == '$' ? "unknown" : B360_SOURCE_COMMIT;
     const char* date = B360_SOURCE_DATE[0] == '$' ? "" : B360_SOURCE_DATE;
 #endif
-    plat::log("Balatro360 %s starting (%s), source %s %s, built %s %s", B360_VERSION, plat::osName(), commit, date,
+    plat::log("%s %s starting (%s), source %s %s, built %s %s", kProductName, B360_VERSION, plat::osName(), commit, date,
               __DATE__, __TIME__);
     if (!initGraphics(cfg.width, cfg.height)) {
         plat::fatal("Could not initialise graphics");
@@ -161,7 +168,7 @@ int run(int argc, char** argv) {
     } else {
         code = lua_isnumber(L, -1) ? (int)lua_tonumber(L, -1) : 0;
     }
-    plat::log("Balatro360 exiting with code %d", code);
+    plat::log("%s exiting with code %d", kProductName, code);
     profilerStop();
     shutdownAudio();
 #ifdef __XSDK__

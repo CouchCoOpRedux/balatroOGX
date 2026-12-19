@@ -16,6 +16,8 @@ make GFX=vulkan GLSLANG_SRC=... GLSLANG_BUILD=...
 make ppc           # out/ppc/b360: big-endian PowerPC, run with qemu-ppc
 make ogx-sim       # out/ogx-sim/b360: the original Xbox build's code paths
                    # and maths, 32-bit, no rendering (see OGX.md)
+make ogx-sim-nv2a  # out/ogx-sim-nv2a/b360: the same with the Xbox's renderer
+                   # on a software NV2A (OGX.md, needs nxdk's headers)
 make LUA=luajit    # out/host-luajit/b360: system LuaJIT (libluajit-5.1-dev),
                    # JIT disabled like on the 360 (B360_JIT=1 to enable)
 make ppc-luajit LJ=/path/to/LuaJIT   # big-endian PowerPC + LuaJIT interpreter,

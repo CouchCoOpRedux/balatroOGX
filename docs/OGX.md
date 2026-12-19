@@ -5,12 +5,12 @@ stages below. What was recovered from the first version is in
 [ogx/recovered](../ogx/recovered/RECOVERY.md).
 
 1. Build tools and the replay harness (done)
-2. Boot on the console: the nxdk platform layer (done; no picture or sound
-   yet, see below)
+2. Boot on the console: the nxdk platform layer (done)
 3. Exact maths and number formatting, so seeds and scores match the PC
    (number formatting, parsing and maths done; the rest of stage 3, the
    faster fixed-point paths the first port had, comes with stage 7)
-4. NV2A renderer, basic
+4. NV2A renderer, basic (in testing: the game is drawn, Balatro's shaders
+   approximated, see [Renderer](#renderer))
 5. First start (from Balatro.exe) and audio
 6. Renderer: background, editions, flames
 7. Speed: interpreter, native movement, memory
@@ -29,8 +29,8 @@ make -f Makefile.nxdk -j
 
 `NXDK_DIR` points at nxdk if it isn't at `../xbox/nxdk`. The output is
 `bin/default.xbe`; `GAME=<prepared game folder>` also copies one into
-`bin/game` and makes an ISO for xemu. `GFX=null` (the default for now)
-builds without a renderer.
+`bin/game` and makes an ISO for xemu. `GFX=null` builds without a
+renderer (the default is `GFX=nv2a`).
 
 Differences from the 360 build:
 
@@ -86,18 +86,20 @@ Checked on the host (`tests/ogx/exact/run.sh` reruns the first two):
 | Path | What |
 |---|---|
 | `D:\game\` | the game's files (D: is default.xbe's folder) |
-| `E:\b360ogx\save\` | saves |
-| `E:\b360ogx\log.txt` | this run's log; `log_prev.txt` the one before |
+| `E:\BalatroOGX\save\` | saves |
+| `E:\BalatroOGX\log.txt` | this run's log; `log_prev.txt` the one before |
 
 - Controllers and sound output use nxdk's SDL2; holding BACK + START for a
   second returns to the dashboard.
-- Until a renderer draws, every log line is also printed on screen (nxdk's
-  debug text), so a start that fails early can be read on the TV.
+- Until the renderer takes the screen, every log line is also printed on
+  screen (nxdk's debug text), so a start that fails early can be read on
+  the TV; a fatal error later brings that text screen back.
 - The game runs on a thread with a 4 MB stack (Lua and Balatro's UI
   recurse deeply), as on the 360.
 
 What the build changes for 64 MB (`B360_OGX`; `src/lua/hooks.lua` and
-`src/runtime/l_audio.cpp`):
+`src/runtime/l_audio.cpp`; the renderer's own savings are under
+[Renderer](#renderer)):
 
 - Always the 1x textures (the 2x set decodes to 105 MB; 1x to 26 MB).
 - Balatro360's paced garbage collector, which it otherwise uses only with
@@ -114,12 +116,70 @@ What the build changes for 64 MB (`B360_OGX`; `src/lua/hooks.lua` and
 With those, the Lua and C heaps peak around 20 MB in the replay (28 MB taken
 from the system), measured with `make ogx-sim`.
 
+## Renderer
+
+`src/gfx/nv2a/device_nv2a.cpp`, on nxdk's pbkit, at 640x480:
+
+- Vertices go into the push buffer as inline arrays: position in pixels,
+  colour, texture coordinate in texels (linear textures take unnormalised
+  coordinates). A three-instruction vertex program passes them through;
+  with a two-component position the GPU fills in z = 0 and w = 1, so the
+  position is the screen position. Its source, compiled with nxdk's `cgc`
+  and `vp20compiler` into the words in `kVertexProgram`:
+
+  ```
+  struct vIn  { float4 pos : POSITION; float4 col : COLOR; float4 tex : TEXCOORD0; };
+  struct vOut { float4 pos : POSITION; float4 col : COLOR; float4 tex0 : TEXCOORD0; };
+  vOut main(vIn I) { vOut o; o.pos = I.pos; o.col = I.col; o.tex0 = I.tex; return o; }
+  ```
+- Textures are linear A8B8G8R8, the RGBA byte order love.graphics hands
+  over, so uploads are row copies (pitch padded to 64 bytes). Linear
+  textures have no mipmaps and only clamp at their edges.
+- Two register-combiner stages compute texture x vertex colour x C0. C0 is
+  white for ordinary drawing and stands in for the simplest part of each of
+  Balatro's shaders until stage 6:
+
+  | Shader | Drawn as |
+  |---|---|
+  | `dissolve` and the editions (any shader with a `shadow` uniform) | the card; shadows black at 30%; burning cards fade out |
+  | `background`, `splash` | a plain colour from their `colour_1`/`colour_2` |
+  | `flash` | the splash's white-out at its end |
+  | `flame` | not drawn |
+  | the rest (`CRT`, `vortex`, `skew`, ...) | as without a shader |
+- Canvases are pbkit's extra frame buffers (one: Balatro draws into one
+  screen-sized canvas, `G.CANVAS`). They are read as X8R8G8B8, i.e. opaque:
+  the NV2A has one blend function for colour and alpha, so a canvas's alpha
+  channel doesn't come out as LÖVE's would, and Balatro's is opaque.
+- The push buffer is 1 MB; a frame resets to its start part-way if it would
+  outgrow it. Frames are triple-buffered and flipped at vblank (pbkit).
+
+Memory: the two splash logos get quarter-size textures
+(`love.graphics._b360_shrinkImage`, set in `hooks.lua`; they are drawn a
+few hundred pixels across at most, and the shrinking keeps them drawn the
+same way), font atlas pages are 512x512 instead of 1024x1024, and the
+alternative sheets (the high-contrast deck and UI, the other title logo)
+become textures only if drawn (`love.graphics._b360_lazyImage`). In the
+simulated replay, through a shop and a boss blind, textures then peak at
+about 19 MB instead of 34; with pbkit's buffers (three 640x480 frame
+buffers, its depth buffer and the canvas, 6 MB) and the push buffer, the
+renderer takes about 26 MB. `[nv2a] textures:` lines in the log show the
+total, and free memory, as it grows.
+
 ## Testing without a console
 
 `make ogx-sim` builds the host runtime with the original Xbox's code paths
 and settings (`B360_OGX`, reported as "Xbox (nxdk)"), 32-bit, without
 rendering: `out/ogx-sim/b360`, run like the host build
 ([HOST_TESTING.md](HOST_TESTING.md)).
+
+`make ogx-sim-nv2a` is the same with the NV2A renderer on a software NV2A
+(`src/gfx/nv2a/sim`, behind pbkit's API; needs nxdk's headers): it runs the
+renderer's push buffer as written, reports on stderr anything it doesn't
+expect (unknown methods, malformed blocks, overflows, depth test or culling
+left on, the wrong vertex program), and `B360_NV2A_SHOTS=<folder>` saves
+the shown frame as a PNG every `B360_NV2A_SHOT_EVERY` frames (60). It checks
+the renderer's bookkeeping, not how real hardware rounds, and is slow (about
+two frames a second).
 
 It is built like the Pentium III (`-march=pentium3 -mfpmath=sse`: floats in
 SSE, doubles on the x87) with the exact maths (`EXACT=1`, which any host

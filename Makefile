@@ -9,6 +9,8 @@
 #   make LUA=luajit      link the system LuaJIT instead of PUC Lua 5.1  -> out/host-luajit/b360
 #   make ogx-sim         the original Xbox build's code paths, settings and
 #                        maths, 32-bit, no rendering (docs/OGX.md)        -> out/ogx-sim/b360
+#   make ogx-sim-nv2a    ogx-sim with the Xbox's renderer on a software
+#                        NV2A (needs nxdk's headers, NXDK_DIR)            -> out/ogx-sim-nv2a/b360
 #   EXACT=1              any build: the Xbox's exact number formatting and
 #                        maths (src/exact/b360_libc.h)
 #
@@ -71,6 +73,13 @@ GLSLANG_LIBS := $(GLSLANG_BUILD)/glslang/libglslang.a $(GLSLANG_BUILD)/glslang/l
 	$(wildcard $(GLSLANG_BUILD)/External/spirv-tools/source/opt/libSPIRV-Tools-opt.a \
 	$(GLSLANG_BUILD)/External/spirv-tools/source/libSPIRV-Tools.a)
 LIBS := $(GLSLANG_LIBS) -lvulkan -lpthread -lm
+else ifeq ($(GFX),nv2a)
+# The original Xbox's renderer on a software NV2A (src/gfx/nv2a/sim), for
+# checking it on a PC. Needs nxdk's register names (lib/pbkit/nv_regs.h).
+NXDK_DIR ?= ../xbox/nxdk
+RUNTIME_SRC += src/gfx/nv2a/device_nv2a.cpp src/gfx/nv2a/sim/nv2a_sim.cpp
+CXXFLAGS += -DB360_NV2A_SIM -I$(NXDK_DIR)/lib/pbkit
+LIBS := -lpthread -lm
 else
 RUNTIME_SRC += src/gfx/null/device_null.cpp
 LIBS := -lpthread -lm
@@ -159,6 +168,11 @@ ppc:
 ogx-sim:
 	$(MAKE) GFX=null EXACT=1 OUT=out/ogx-sim OPT="$(OPT) -m32 -march=pentium3 -mfpmath=sse -DB360_OGX" LDFLAGS=-m32
 
+# The same with the Xbox's NV2A renderer on a software NV2A (B360_NV2A_SHOTS
+# saves frames as PNGs; docs/OGX.md).
+ogx-sim-nv2a:
+	$(MAKE) GFX=nv2a EXACT=1 OUT=out/ogx-sim-nv2a OPT="$(OPT) -m32 -march=pentium3 -mfpmath=sse -DB360_OGX" LDFLAGS=-m32
+
 # Big-endian PowerPC + LuaJIT interpreter, the closest match to the 360's
 # "Release LuaJIT" build. LJ points at a LuaJIT 2.0 tree (the branch the 360
 # uses) cross-built with:
@@ -174,4 +188,4 @@ ppc-luajit:
 clean:
 	rm -rf out
 
-.PHONY: all ppc ppc-luajit ogx-sim clean
+.PHONY: ogx-sim-nv2a all ppc ppc-luajit ogx-sim clean

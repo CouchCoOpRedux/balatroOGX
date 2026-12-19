@@ -3,8 +3,8 @@
 // Paths on the console:
 //   D:\game\            game files (D: is the folder default.xbe is in;
 //                       nxdk mounts it at start)
-//   E:\b360ogx\save\    saves
-//   E:\b360ogx\log.txt  this run's log (log_prev.txt: the run before)
+//   E:\BalatroOGX\save\    saves
+//   E:\BalatroOGX\log.txt  this run's log (log_prev.txt: the run before)
 //
 // Controllers and sound output go through nxdk's SDL2 (its Xbox joystick
 // and audio drivers). Until the game draws its first frame, each log line
@@ -47,10 +47,10 @@ bool g_quit = false;
 double g_quitComboStart = -1.0;
 
 const char* kSourceRoot = "D:\\game";
-const char* kDataRoot = "E:\\b360ogx";
-const char* kSaveRoot = "E:\\b360ogx\\save";
-const char* kLogPath = "E:\\b360ogx\\log.txt";
-const char* kPrevLogPath = "E:\\b360ogx\\log_prev.txt";
+const char* kDataRoot = "E:\\BalatroOGX";
+const char* kSaveRoot = "E:\\BalatroOGX\\save";
+const char* kLogPath = "E:\\BalatroOGX\\log.txt";
+const char* kPrevLogPath = "E:\\BalatroOGX\\log_prev.txt";
 
 std::string toNative(const std::string& p) {
     std::string out = p;
@@ -237,15 +237,23 @@ void log(const char* fmt, ...) {
     else flushLog();
 }
 
+// Set by the renderer once it owns the screen: shows the text screen again,
+// so a fatal error can be read on the TV.
+void (*g_showTextScreen)() = NULL;
+
 void fatal(const char* msg) {
+    if (g_showTextScreen) g_showTextScreen();
     g_screenLog = true;
     log("FATAL: %s", msg);
     flushLog();
 }
 
 // Stops printing the log on screen (the renderer calls it when it takes
-// over the display).
-void screenLogOff() { g_screenLog = false; }
+// over the display); showTextScreen brings the text screen back for fatal().
+void screenLogOff(void (*showTextScreen)()) {
+    g_screenLog = false;
+    g_showTextScreen = showTextScreen;
+}
 
 // --------------------------------------------------------------------- time
 double getTime() {

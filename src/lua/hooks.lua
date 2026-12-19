@@ -234,6 +234,20 @@ hooks["game"] = function()
 			return orig(self, ...)
 		end
 	end
+	-- Original Xbox: the splash logos (1417x1417 and 1390x560, 10 MB of
+	-- texture) are drawn a few hundred pixels across at most: a quarter-size
+	-- texture each, drawn the same way.
+	if on_ogx() and love.graphics._b360_shrinkImage then
+		love.graphics._b360_shrinkImage("resources/textures/1x/playstack-logo.png", 4)
+		love.graphics._b360_shrinkImage("resources/textures/1x/localthunk-logo.png", 4)
+	end
+	-- And the alternative sheets (the high-contrast deck and UI, the other
+	-- title logo; 1.6 MB) are only made into textures if they are drawn.
+	if on_ogx() and love.graphics._b360_lazyImage then
+		love.graphics._b360_lazyImage("resources/textures/1x/8BitDeck_opt2.png")
+		love.graphics._b360_lazyImage("resources/textures/1x/ui_assets_opt2.png")
+		love.graphics._b360_lazyImage("resources/textures/1x/balatro_alt.png")
+	end
 	local orig_init = Game.init
 	Game.init = function(self, ...)
 		local r = orig_init(self, ...)

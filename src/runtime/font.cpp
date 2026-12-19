@@ -16,7 +16,14 @@
 namespace rt {
 
 namespace {
+// Atlas page size. The original Xbox has 64 MB in all: a 512 page holds the
+// printable ASCII glyphs at the 64 px raster cap with room to spare (1 MB
+// instead of 4), and more pages are added as needed.
+#ifdef B360_OGX
+const int kPageSize = 512;
+#else
 const int kPageSize = 1024;
+#endif
 struct WrapCP {
     u32 cp;
     size_t seg;
@@ -103,6 +110,10 @@ void Font::addPage() {
     // doesn't pull in dark colours.
     for (size_t i = 0; i < blank.size(); i += 4) blank[i] = blank[i + 1] = blank[i + 2] = 255;
     gfx::Texture* t = dev->createTexture(kPageSize, kPageSize, &blank[0], false);
+    if (!t) {
+        plat::log("[font] no memory for another glyph page of %s", name.c_str());
+        return;
+    }
     dev->setTextureParams(t, minF, magF, gfx::WRAP_CLAMP, gfx::WRAP_CLAMP);
     pages.push_back(t);
     penX = kPad;
@@ -138,12 +149,17 @@ const Font::Glyph& Font::glyph(u32 cp) {
             return glyphs[cp] = g;
         }
         if (pages.empty()) addPage();
+        if (pages.empty()) return glyphs[cp] = g;  // out of memory: not drawn
         if (penX + w + kPad > kPageSize) {
             penX = kPad;
             penY += rowH + kPad;
             rowH = 0;
         }
-        if (penY + h + kPad > kPageSize) addPage();
+        if (penY + h + kPad > kPageSize) {
+            size_t had = pages.size();
+            addPage();
+            if (pages.size() == had) return glyphs[cp] = g;
+        }
         std::vector<u8> mono((size_t)w * h);
         stbtt_MakeGlyphBitmap(fi, &mono[0], w, h, w, rs, rs, index);
         std::vector<u8> rgba((size_t)w * h * 4);
