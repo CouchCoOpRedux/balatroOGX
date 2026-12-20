@@ -66,6 +66,26 @@ between the two. On Windows, the PC saves are in `%AppData%\Balatro`.
 * **New Balatro version:** copy the new `Balatro.exe` beside `default.xbe`
   and start Balatro OGX again; it prepares the game again.
 
+## What's in 1.0.0
+
+* The whole game: every joker, deck, stake, challenge and seed, from your
+  own copy of Balatro.
+* Music, ambience and sound effects, streamed from the hard drive.
+* Balatro's look, redrawn for the Xbox's GPU: the swirling backgrounds,
+  Foil / Holographic / Polychrome / Negative editions, debuffs, the score
+  flames and the CRT curve.
+* Button pictures for the Xbox controller (white, black, Start and Back).
+* Steadied card motion and 1.4x description text, for TVs (both can be
+  changed in `b360_config.lua`).
+* Saves in the PC format, in `E:\BalatroOGX\save`.
+
+## Known limits
+
+* About 15 frames a second in a round (faster in menus); speed is the next
+  thing being worked on.
+* The CRT effect leaves out the scanlines and bloom glow.
+* Mods haven't been tried on the Xbox.
+
 ## Settings
 
 Most settings are in Balatro's own options menu. A few extras go in a text
