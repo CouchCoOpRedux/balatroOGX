@@ -265,8 +265,8 @@ memory, as it grows.
   shoulder buttons, so Balatro shows its "Lb"/"Rb" pips for them. On the
   console those two pips are redrawn as a white and a black button, and the
   Start and Back pips as slate buttons with a triangle pointing right and
-  left, all in Balatro's pip style. White and black are 60% of a face
-  button's size and a little high in their cells (at full size they sat in
+  left, all in Balatro's pip style. White and black are 66% of a face
+  button's diameter and a little high in their cells (at full size they sat in
   the wrong place); Start and Back are full size, for clarity.
 - Description text (popups, shop, collection) is 1.4 times Balatro's size
   on the console (from the first port): the font's DESCSCALE, which the

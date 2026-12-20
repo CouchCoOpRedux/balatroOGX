@@ -227,7 +227,7 @@ end
 -- what SDL (and so Balatro) calls the left and right shoulder buttons, and
 -- its Start and Back are Balatro's start and back: redraw those four pips
 -- in Balatro's style (a 2-pixel outline, a light band at the top and a dark
--- one at the bottom). White and black are 60% the size of the face buttons'
+-- one at the bottom). White and black are 66% the size of the face buttons'
 -- and a little high in their cells, as the small buttons sit on screen;
 -- Start and Back are full size, with a triangle pointing right and left.
 local function draw_pip(data, x0, cell, look, glyph, size, lift)
@@ -271,8 +271,8 @@ local function xbox_button_pips(self)
 	local slate = {body = {79, 99, 103}, outline = {57, 71, 74}, light = {103, 124, 129}, shade = {69, 85, 88}, glyph = {255, 255, 255}}
 	-- cells in Balatro's create_button_binding_pip: 4 leftshoulder,
 	-- 5 rightshoulder, 8 start, 9 back
-	draw_pip(data, 4, cell, {body = {222, 224, 220}, outline = {57, 71, 74}, light = {255, 255, 255}, shade = {160, 166, 168}}, nil, 0.6, 3)
-	draw_pip(data, 5, cell, {body = {34, 36, 40}, outline = {150, 158, 160}, light = {92, 96, 100}, shade = {16, 17, 19}}, nil, 0.6, 3)
+	draw_pip(data, 4, cell, {body = {222, 224, 220}, outline = {57, 71, 74}, light = {255, 255, 255}, shade = {160, 166, 168}}, nil, 0.66, 3)
+	draw_pip(data, 5, cell, {body = {34, 36, 40}, outline = {150, 158, 160}, light = {92, 96, 100}, shade = {16, 17, 19}}, nil, 0.66, 3)
 	draw_pip(data, 8, cell, slate, 1, 1, 0)
 	draw_pip(data, 9, cell, slate, -1, 1, 0)
 	local made, image = pcall(love.graphics.newImage, data, {mipmaps = true, dpiscale = self.SETTINGS.GRAPHICS.texture_scaling})
