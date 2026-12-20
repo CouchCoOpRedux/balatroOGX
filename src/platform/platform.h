@@ -40,6 +40,11 @@ void log(const char* fmt, ...);
 // Fatal error: show/print the message and stop.
 void fatal(const char* msg);
 
+// Starts this program again from the beginning, with fresh memory (the
+// original Xbox, after the first start's conversion has left the heap in
+// pieces). Returns only if it can't (false; the other platforms).
+bool restartSelf();
+
 // --------------------------------------------------------------------- time
 double getTime();          // seconds, monotonic
 void sleep(double seconds);

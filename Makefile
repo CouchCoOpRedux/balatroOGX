@@ -109,6 +109,12 @@ endif
 
 all: $(OUT)/b360 $(OUT)/b360-shadertool
 
+# Header dependencies: each object's .d file (gcc -MMD), so changing a header
+# rebuilds what includes it.
+CXXFLAGS += -MMD -MP
+CFLAGS += -MMD -MP
+-include $(OBJS:.o=.d)
+
 $(OUT)/b360: $(OBJS)
 	$(CXX) -o $@ $^ $(LUA_LIB) $(LIBS) $(LDFLAGS)
 

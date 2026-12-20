@@ -15,6 +15,8 @@
 #include <windows.h>
 #include <hal/debug.h>
 #include <hal/video.h>
+#include <hal/xbox.h>
+#include <nxdk/path.h>
 #include <nxdk/mount.h>
 #include <xboxkrnl/xboxkrnl.h>
 #include <SDL.h>
@@ -240,6 +242,17 @@ void log(const char* fmt, ...) {
 // Set by the renderer once it owns the screen: shows the text screen again,
 // so a fatal error can be read on the TV.
 void (*g_showTextScreen)() = NULL;
+
+// A quick reboot into this XBE (nxdk's XLaunchXBE), the log written out
+// first.
+bool restartSelf() {
+    char path[MAX_PATH];
+    nxGetCurrentXbeNtPath(path);
+    log("restarting %s", path);
+    flushLog();
+    XLaunchXBE(path);
+    return false;  // only if the launch couldn't be set up
+}
 
 void fatal(const char* msg) {
     if (g_showTextScreen) g_showTextScreen();

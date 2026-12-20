@@ -336,10 +336,21 @@ local function prepare_game()
 	local step = love.filesystem._b360_prepare
 	if not step then return end
 	local font, small
+	local worked = false
 	while true do
 		local state, a, label, detail = step(0.05)
 		if state == "failed" then return a or "unknown error" end
-		if state ~= "working" then return end
+		if state ~= "working" then
+			-- The conversion leaves memory in pieces, too small for the
+			-- splash logo's 8 MB: start again with fresh memory. Returns only
+			-- where that isn't possible.
+			if worked and love.filesystem._b360_restart then
+				if font then first_start_screen(1, "Starting Balatro", "", font, small) end
+				love.filesystem._b360_restart()
+			end
+			return
+		end
+		worked = true
 		if not font then
 			font = game_font(32)
 			small = font and game_font(16)
@@ -404,6 +415,16 @@ local function deferErrhand(...)
 		return
 	end
 	inerror = true
+	-- Balatro's own error screen doesn't print the error: write it and
+	-- where it happened to the log first.
+	pcall(error_printer, ..., 2)
+	pcall(function()
+		local st = love.graphics and love.graphics.getStats and love.graphics.getStats()
+		local mb = love.graphics and love.graphics._b360_freeMemory and love.graphics._b360_freeMemory()
+		print(string.format("[error] Lua heap %.1f MB%s%s", collectgarbage("count") / 1024,
+			st and string.format(", textures %.1f MB", st.texturememory / 1048576) or "",
+			mb and string.format(", %.1f MB free", mb) or ""))
+	end)
 	local ok, result = pcall(errhand, ...)
 	inerror = false
 	if ok and type(result) == "function" then

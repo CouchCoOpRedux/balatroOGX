@@ -177,6 +177,9 @@ public:
     // Bytes the renderer holds for textures (its own count), or -1 if it
     // doesn't keep one. For memory reports.
     virtual double textureBytes() const { return -1; }
+    // Bits per texel for textures made from now on: 32, or 16 where the
+    // device can (the NV2A's A4R4G4B4). Others ignore it.
+    virtual void setTextureBits(int bits) { (void)bits; }
 };
 
 Device* createDevice();

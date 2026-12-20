@@ -223,6 +223,62 @@ local function install_perf_tools(cfg)
 	end
 end
 
+-- Original Xbox button pips. The controller's white and black buttons are
+-- what SDL (and so Balatro) calls the left and right shoulder buttons, and
+-- its Start and Back are Balatro's start and back: redraw those four pips
+-- in Balatro's style (a 2-pixel outline, a light band at the top and a dark
+-- one at the bottom), 60% the size of the face buttons' and a little high in
+-- their cells, as the small buttons sit on screen. Start and Back get a
+-- triangle pointing right and left.
+local function draw_pip(data, x0, cell, look, glyph)
+	local s = cell / 32
+	local R = 14 * s * 0.6
+	local cx, cy = cell / 2, cell / 2 - 3 * s
+	for y = 0, cell - 1 do
+		for x = 0, cell - 1 do
+			local dx, dy = x + 0.5 - cx, y + 0.5 - cy
+			local d = math.sqrt(dx * dx + dy * dy)
+			local col
+			if d <= R then
+				col = look.body
+				if d > R - 2 * s then col = look.outline
+				elseif d > R - 3 * s and dy < -R * 0.3 then col = look.light
+				elseif d > R - 3 * s and dy > R * 0.3 then col = look.shade end
+				if glyph then
+					local u, v = dx * glyph / (R * 0.5), dy / (R * 0.5)
+					if u >= -0.75 and u <= 0.85 and math.abs(v) <= (0.85 - u) * 0.62 then col = look.glyph end
+				end
+			end
+			if col then
+				data:setPixel(x0 * cell + x, y, col[1] / 255, col[2] / 255, col[3] / 255, 1)
+			else
+				data:setPixel(x0 * cell + x, y, 0, 0, 0, 0)
+			end
+		end
+	end
+end
+
+local function xbox_button_pips(self)
+	local atlas = type(self.ASSET_ATLAS) == "table" and self.ASSET_ATLAS.gamepad_ui
+	local path
+	for _, def in ipairs(self.asset_atli or {}) do
+		if def.name == "gamepad_ui" then path = def.path end
+	end
+	if not atlas or not path or not (love.image and love.image.newImageData) then return end
+	local ok, data = pcall(love.image.newImageData, path)
+	if not ok or not data then return end
+	local cell = math.floor(data:getWidth() / 20 + 0.5)
+	local slate = {body = {79, 99, 103}, outline = {57, 71, 74}, light = {103, 124, 129}, shade = {69, 85, 88}, glyph = {255, 255, 255}}
+	-- cells in Balatro's create_button_binding_pip: 4 leftshoulder,
+	-- 5 rightshoulder, 8 start, 9 back
+	draw_pip(data, 4, cell, {body = {222, 224, 220}, outline = {57, 71, 74}, light = {255, 255, 255}, shade = {160, 166, 168}})
+	draw_pip(data, 5, cell, {body = {34, 36, 40}, outline = {150, 158, 160}, light = {92, 96, 100}, shade = {16, 17, 19}})
+	draw_pip(data, 8, cell, slate, 1)
+	draw_pip(data, 9, cell, slate, -1)
+	local made, image = pcall(love.graphics.newImage, data, {mipmaps = true, dpiscale = self.SETTINGS.GRAPHICS.texture_scaling})
+	if made and image then atlas.image = image end
+end
+
 hooks["game"] = function()
 	if type(Game) ~= "table" or type(Game.init) ~= "function" then return end
 	-- Original Xbox: always the 1x textures. The 2x Jokers atlas alone is
@@ -240,6 +296,13 @@ hooks["game"] = function()
 	if on_ogx() and love.graphics._b360_shrinkImage then
 		love.graphics._b360_shrinkImage("resources/textures/1x/playstack-logo.png", 4)
 		love.graphics._b360_shrinkImage("resources/textures/1x/localthunk-logo.png", 4)
+	end
+	-- 16-bit textures (A4R4G4B4): half the memory of Balatro's images, with
+	-- colours and transparency in 16 steps instead of 256 (in the pixel art
+	-- the difference is hard to see). B360_TEXTURE_BITS = 32 keeps them at
+	-- full depth.
+	if on_ogx() and love.graphics._b360_textureBits then
+		love.graphics._b360_textureBits(tonumber(config().B360_TEXTURE_BITS) == 32 and 32 or 16)
 	end
 	-- And the alternative sheets (the high-contrast deck and UI, the other
 	-- title logo; 1.6 MB) are only made into textures if they are drawn.
@@ -287,6 +350,7 @@ hooks["game"] = function()
 				if #list > 0 then unloaded = unload(list) end
 			end
 			local r = orig_render_settings(self, ...)
+			if on_ogx() then xbox_button_pips(self) end
 			collectgarbage("collect")
 			if unloaded > 0 then
 				local st = graphics.getStats()
@@ -1185,6 +1249,48 @@ function love._b360_postmain()
 	install_perf_tools(cfg)
 	install_shader_hooks(cfg)
 	apply_stick_config(cfg)
+end
+
+-- Steadier cards at low frame rates (from the first OGX port).
+-- Moveable:move_xy pulls each card toward its target by
+-- (1 - e^(-50 dt)) * 35 * dt of the gap per frame, plus some of last frame's
+-- step. At 60 fps that is a third of the gap; below ~25 fps it passes 1, so
+-- the card overshoots and swings back each frame (at 15 fps, 70% too far,
+-- for half a second), and the tilt that follows its speed flips with it:
+-- the wobble. Capping the pull at 0.8 changes nothing at 30 fps and up, and
+-- at 15 fps cards settle as fast without the swing. Only where cards are
+-- drawn moves (VT); where they are (T), and so the game, is untouched.
+--   B360_STEADY_CARDS = false   Balatro's own motion (default: on, on the original Xbox)
+--   B360_STEADY_CARDS = 0.6     a stronger cap (any number from 0.3 to 1)
+hooks["engine/moveable"] = function()
+	if type(Moveable) ~= "table" or type(Moveable.move_xy) ~= "function" then return end
+	local setting = config().B360_STEADY_CARDS
+	if setting == nil then setting = on_ogx() end
+	if not setting then return end
+	local kmax = tonumber(setting) or 0.8
+	kmax = math.max(0.3, math.min(1, kmax))
+	local sqrt, abs = math.sqrt, math.abs
+	Moveable.move_xy = function(self, dt)
+		local T, VT, vel = self.T, self.VT, self.velocity
+		if (T.x ~= VT.x or abs(vel.x) > 0.01) or (T.y ~= VT.y or abs(vel.y) > 0.01) then
+			local e = G.exp_times.xy
+			local k = (1 - e) * 35 * dt
+			if k > kmax then k = kmax end
+			vel.x = e * vel.x + k * (T.x - VT.x)
+			vel.y = e * vel.y + k * (T.y - VT.y)
+			local mv = G.exp_times.max_vel
+			if vel.x * vel.x + vel.y * vel.y > mv * mv then
+				local actual = sqrt(vel.x * vel.x + vel.y * vel.y)
+				vel.x = mv * vel.x / actual
+				vel.y = mv * vel.y / actual
+			end
+			self.STATIONARY = false
+			VT.x = VT.x + vel.x
+			VT.y = VT.y + vel.y
+			if abs(VT.x - T.x) < 0.01 and abs(vel.x) < 0.01 then VT.x = T.x; vel.x = 0 end
+			if abs(VT.y - T.y) < 0.01 and abs(vel.y) < 0.01 then VT.y = T.y; vel.y = 0 end
+		end
+	end
 end
 
 -- Wrap require so hooks run once their module has loaded.

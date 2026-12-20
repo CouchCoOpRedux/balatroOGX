@@ -273,8 +273,14 @@ int w_unmount(lua_State* L) {
     return 1;
 }
 
+int w_restart(lua_State* L) {
+    lua_pushboolean(L, plat::restartSelf());
+    return 1;
+}
+
 const luaL_Reg kFuncs[] = {
     {"_b360_unpackGame", w_unpackGame},
+    {"_b360_restart", w_restart},
     {"_b360_prepare", w_prepare},
     {"getInfo", w_getInfo},
     {"read", w_read},

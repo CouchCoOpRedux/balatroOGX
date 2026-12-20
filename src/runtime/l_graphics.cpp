@@ -1171,6 +1171,13 @@ int w_lazyImage(lua_State* L) {
     return 0;
 }
 
+// _b360_textureBits(16 | 32): texels of the textures made from now on, on
+// devices that can make 16-bit ones (the original Xbox).
+int w_textureBits(lua_State* L) {
+    if (g_dev) g_dev->setTextureBits((int)luaL_checknumber(L, 1));
+    return 0;
+}
+
 int w_shrinkImage(lua_State* L) {
     std::string path = luax_checkstring(L, 1);
     int f = (int)luaL_checknumber(L, 2);
@@ -2495,7 +2502,7 @@ const luaL_Reg kFuncs[] = {
     {"_b360_newParticleList", w_newParticleList}, {"_b360_particlesAdopt", w_particlesAdopt},
     {"_b360_particlesMove", w_particlesMove}, {"_b360_particlesDraw", w_particlesDraw},
     {"_b360_unloadImages", w_unloadImages}, {"_b360_freeMemory", w_freeMemory},
-    {"_b360_memory", w_memory}, {"_b360_shrinkImage", w_shrinkImage}, {"_b360_lazyImage", w_lazyImage}, {"_b360_trimLuaHeap", w_trimLuaHeap},
+    {"_b360_memory", w_memory}, {"_b360_shrinkImage", w_shrinkImage}, {"_b360_lazyImage", w_lazyImage}, {"_b360_textureBits", w_textureBits}, {"_b360_trimLuaHeap", w_trimLuaHeap},
     {"setStencilTest", w_none}, {"stencil", w_none}, {"flushBatch", w_none}, {"discard", w_none},
     {NULL, NULL}};
 

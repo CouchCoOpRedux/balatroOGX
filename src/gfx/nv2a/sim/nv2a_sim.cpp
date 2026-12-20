@@ -128,9 +128,15 @@ float clampS(float v) { return v < -1 ? -1 : (v > 1 ? 1 : v); }
 
 // --------------------------------------------------------------- textures
 Vec4 texel(uint32_t base, uint32_t pitch, uint32_t fmt, int x, int y) {
-    const uint8_t* p = g_ram + base + (size_t)y * pitch + (size_t)x * 4;
+    bool wide = fmt != NV097_SET_TEXTURE_FORMAT_COLOR_LU_IMAGE_A4R4G4B4;
+    const uint8_t* p = g_ram + base + (size_t)y * pitch + (size_t)x * (wide ? 4 : 2);
     Vec4 c;
     switch (fmt) {
+    case NV097_SET_TEXTURE_FORMAT_COLOR_LU_IMAGE_A4R4G4B4: {
+        unsigned v = p[0] | (p[1] << 8);
+        c.b = (v & 15) / 15.0f; c.g = ((v >> 4) & 15) / 15.0f; c.r = ((v >> 8) & 15) / 15.0f; c.a = (v >> 12) / 15.0f;
+        break;
+    }
     case NV097_SET_TEXTURE_FORMAT_COLOR_LU_IMAGE_A8B8G8R8:
         c.r = p[0] / 255.0f; c.g = p[1] / 255.0f; c.b = p[2] / 255.0f; c.a = p[3] / 255.0f;
         break;

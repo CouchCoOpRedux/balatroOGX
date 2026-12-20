@@ -169,7 +169,8 @@ public:
     uint32_t format;  // NV097_SET_TEXTURE_FORMAT_COLOR_*
     int extra;        // pbkit extra buffer index for canvases, else -1
     bool renderable;
-    NvTexture() : mem(NULL), pitch(0), format(0), extra(-1), renderable(false) {}
+    int bytes;        // per texel: 4, or 2 (A4R4G4B4)
+    NvTexture() : mem(NULL), pitch(0), format(0), extra(-1), renderable(false), bytes(4) {}
 };
 
 class NvShader : public Shader {
@@ -366,7 +367,7 @@ public:
           texDirty(true), blend(-1), c0(0), c0Valid(false), scissorOn(false), sx(0), sy(0), sw(0), sh(0),
           frameDwords(0), white(NULL), noCanvasLogged(false), texBytes(0), texPeak(0),
           texLogged(0), texCount(0), comb(-1), boundTex1(NULL), tex1Dirty(true),
-          stages(0), layout(0), c1(0), c1Valid(false), frameNo(0), dynFullLogged(false), effectsState(0),
+          stages(0), layout(0), c1(0), c1Valid(false), frameNo(0), dynFullLogged(false), textureBits(32), makingEffect(false), effectsState(0),
           fieldMax(0), fieldHalf(0), fieldFps(0), fieldLoop(0), flameFps(0), flameMax(0) {
         for (uint32_t i = 0; i < kExtraBuffers; ++i) extraUsed[i] = false;
         swirlKey[0] = swirlKey[1] = 0;
@@ -405,13 +406,33 @@ public:
     virtual int height() const { return h; }
 
     // ------------------------------------------------------------ textures
+    // RGBA bytes to A4R4G4B4, rounded.
+    static void pack4444(u8* dst, const u8* src, int n) {
+        for (int i = 0; i < n; ++i, src += 4, dst += 2) {
+            unsigned r = (src[0] * 15u + 127) / 255, g = (src[1] * 15u + 127) / 255, b = (src[2] * 15u + 127) / 255,
+                     a = (src[3] * 15u + 127) / 255;
+            unsigned v = (a << 12) | (r << 8) | (g << 4) | b;
+            dst[0] = (u8)v;
+            dst[1] = (u8)(v >> 8);
+        }
+    }
+    virtual void setTextureBits(int bits) {
+        textureBits = bits == 16 ? 16 : 32;
+        plat::log("[nv2a] new textures: %d-bit", textureBits);
+    }
+
     virtual Texture* createTexture(int tw, int th, const u8* pixels, bool mipmaps) {
         (void)mipmaps;  // linear textures have no mipmaps
         NvTexture* t = new NvTexture;
         t->width = tw;
         t->height = th;
-        t->format = NV097_SET_TEXTURE_FORMAT_COLOR_LU_IMAGE_A8B8G8R8;
-        t->pitch = align((uint32_t)tw * 4, 64);
+        // Images in 16 bits a texel when asked (B360_TEXTURE_BITS): half the
+        // memory, colours and alpha in 16 steps (docs/OGX.md). The textures
+        // made here for effects stay 32-bit.
+        t->bytes = textureBits == 16 && !makingEffect ? 2 : 4;
+        t->format = t->bytes == 2 ? NV097_SET_TEXTURE_FORMAT_COLOR_LU_IMAGE_A4R4G4B4
+                                  : NV097_SET_TEXTURE_FORMAT_COLOR_LU_IMAGE_A8B8G8R8;
+        t->pitch = align((uint32_t)tw * t->bytes, 64);
         t->mem = (u8*)nv2ahw::alloc((size_t)t->pitch * (th > 0 ? th : 1));
         if (t->mem) noteTexture((size_t)t->pitch * (th > 0 ? th : 1), tw, th);
         if (!t->mem) {
@@ -421,7 +442,9 @@ public:
             delete t;
             return NULL;
         }
-        if (pixels) {
+        if (pixels && t->bytes == 2) {
+            for (int y = 0; y < th; ++y) pack4444(t->mem + (size_t)y * t->pitch, pixels + (size_t)y * tw * 4, tw);
+        } else if (pixels) {
             for (int y = 0; y < th; ++y) memcpy(t->mem + (size_t)y * t->pitch, pixels + (size_t)y * tw * 4, (size_t)tw * 4);
         } else {
             memset(t->mem, 0, (size_t)t->pitch * th);
@@ -464,8 +487,11 @@ public:
         NvTexture* t = (NvTexture*)tex;
         if (!t || !t->mem || t->extra >= 0 || !pixels) return;
         waitIdle();  // the GPU may still be reading the old pixels
-        for (int r = 0; r < th; ++r)
-            memcpy(t->mem + (size_t)(y + r) * t->pitch + (size_t)x * 4, pixels + (size_t)r * tw * 4, (size_t)tw * 4);
+        for (int r = 0; r < th; ++r) {
+            u8* row = t->mem + (size_t)(y + r) * t->pitch + (size_t)x * t->bytes;
+            if (t->bytes == 2) pack4444(row, pixels + (size_t)r * tw * 4, tw);
+            else memcpy(row, pixels + (size_t)r * tw * 4, (size_t)tw * 4);
+        }
         if (boundTex == t) texDirty = true;
     }
 
@@ -720,6 +746,8 @@ private:
     };
     std::vector<DynTex> dyn;
     bool dynFullLogged;
+    int textureBits;    // for images: 32, or 16 (setTextureBits)
+    bool makingEffect;  // createTexture for dynTexture: always 32-bit
 
     // The files made on first start; 0 not looked at yet, 1 there, -1 not.
     int effectsState;
@@ -1038,7 +1066,9 @@ private:
                 dynFullLogged = true;
                 return NULL;
             }
+            makingEffect = true;
             NvTexture* t = (NvTexture*)createTexture(tw, th, NULL, false);
+            makingEffect = false;
             if (!t) return NULL;
             t->format = NV097_SET_TEXTURE_FORMAT_COLOR_LU_IMAGE_A8R8G8B8;
             t->minFilter = t->magFilter = FILTER_LINEAR;
@@ -1463,63 +1493,27 @@ private:
         emit(verts, count, (float)t->width, (float)t->height, fade);
     }
 
-    // vortex.fs (a vertex shader: the card that grows to fill the screen when
-    // a run starts) twists the sprite's corners in its own pixel coordinates,
-    // before LÖVE's transform. Those are recovered from the texture
-    // coordinates, twisted, and taken through the transform worked out from
-    // three corners.
+    // vortex.fs (a vertex shader: the cards drawn into the swirl at the
+    // start, and the card that grows to fill the screen when a run starts)
+    // turns each corner about the screen's centre, more the nearer it is.
+    // LÖVE 11 hands sprites' corners to the shader already in screen
+    // pixels (it batches them), so the twist is worked out on those.
     void drawVortex(NvShader* s, const Vertex* verts, int count, NvTexture* t, BlendMode bm, float fade) {
         if (!t || !t->mem || count < 3) return;
-        float tw = (float)t->width, th = (float)t->height;
-        float umin = verts[0].u, vmin = verts[0].v;
-        for (int i = 1; i < count; ++i) {
-            if (verts[i].u < umin) umin = verts[i].u;
-            if (verts[i].v < vmin) vmin = verts[i].v;
-        }
-        // Three corners that span the sprite.
-        int a = 0, b = -1, c = -1;
-        float lx[3], ly[3];
-        for (int i = 1; i < count && c < 0; ++i) {
-            float dx = (verts[i].u - verts[a].u) * tw, dy = (verts[i].v - verts[a].v) * th;
-            if (b < 0) {
-                if (fabsf(dx) + fabsf(dy) > 0.5f) b = i;
-            } else {
-                float ex = (verts[b].u - verts[a].u) * tw, ey = (verts[b].v - verts[a].v) * th;
-                if (fabsf(ex * dy - ey * dx) > 0.5f) c = i;
-            }
-        }
-        if (c < 0) {
-            drawPlain(verts, count, t, bm, 0xFFFFFFFFu, COMB_MODULATE, fade);
-            return;
-        }
-        int idx[3] = {a, b, c};
-        for (int k = 0; k < 3; ++k) {
-            lx[k] = (verts[idx[k]].u - umin) * tw;
-            ly[k] = (verts[idx[k]].v - vmin) * th;
-        }
-        // screen = M x local + T
-        float det = (lx[1] - lx[0]) * (ly[2] - ly[0]) - (lx[2] - lx[0]) * (ly[1] - ly[0]);
-        float m[2][2], tr[2];
-        for (int r = 0; r < 2; ++r) {
-            float s0 = r ? verts[a].y : verts[a].x, s1 = r ? verts[b].y : verts[b].x, s2 = r ? verts[c].y : verts[c].x;
-            m[r][0] = ((s1 - s0) * (ly[2] - ly[0]) - (s2 - s0) * (ly[1] - ly[0])) / det;
-            m[r][1] = ((lx[1] - lx[0]) * (s2 - s0) - (lx[2] - lx[0]) * (s1 - s0)) / det;
-            tr[r] = s0 - m[r][0] * lx[0] - m[r][1] * ly[0];
-        }
         float amt = s->get("vortex_amt", 0, 0.0f);
         float sw = (float)targetWidth(), sh = (float)targetHeight(), diag = sqrtf(sw * sw + sh * sh);
-        float radius0 = 1.6f - 0.05f * amt, turn = 0.5f + 0.15f * amt;
+        float radius0 = 1.6f - 0.05f * amt, turn = 0.5f + 0.15f * amt, aspect = sw / sh;
         std::vector<Vertex> v(verts, verts + count);
         for (int i = 0; i < count; ++i) {
-            float px = (verts[i].u - umin) * tw, py = (verts[i].v - vmin) * th;
-            float ux = (px - 0.5f * sw) / diag, uy = (py - 0.5f * sh) / diag;
-            float len = sqrtf(ux * ux * (sw / sh) * (sw / sh) + uy * uy);
-            float k = len >= radius0 ? 0.0f : (radius0 <= 0 ? 1.0f : 1.0f - len / radius0);
-            float sm = k * k * (3 - 2 * k);  // smoothstep(radius, 0, len)
+            float ux = (verts[i].x - 0.5f * sw) / diag, uy = (verts[i].y - 0.5f * sh) / diag;
+            float len = sqrtf(ux * ux * aspect * aspect + uy * uy);
+            // smoothstep(radius0, 0, len)
+            float k = radius0 > 0 ? 1.0f - len / radius0 : (len <= 0 ? 1.0f : 0.0f);
+            k = k < 0 ? 0 : (k > 1 ? 1 : k);
+            float sm = k * k * (3 - 2 * k);
             float angle = atan2f(uy, ux) + turn * sm, r = sqrtf(ux * ux + uy * uy);
-            float nx = (r * cosf(angle)) * diag + 0.5f * sw, ny = (r * sinf(angle)) * diag + 0.5f * sh;
-            v[i].x = m[0][0] * nx + m[0][1] * ny + tr[0];
-            v[i].y = m[1][0] * nx + m[1][1] * ny + tr[1];
+            v[i].x = r * cosf(angle) * diag + 0.5f * sw;
+            v[i].y = r * sinf(angle) * diag + 0.5f * sh;
         }
         drawPlain(&v[0], count, t, bm, 0xFFFFFFFFu, COMB_MODULATE, fade);
     }

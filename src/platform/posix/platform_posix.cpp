@@ -188,6 +188,8 @@ void log(const char* fmt, ...) {
     fflush(stdout);
 }
 
+bool restartSelf() { return false; }
+
 void fatal(const char* msg) {
     fprintf(stderr, "FATAL: %s\n", msg);
     fflush(stderr);

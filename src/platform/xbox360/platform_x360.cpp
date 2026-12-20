@@ -158,6 +158,8 @@ void log(const char* fmt, ...) {
     else flushLog();
 }
 
+bool restartSelf() { return false; }
+
 void fatal(const char* msg) {
     log("FATAL: %s", msg);
     flushLog();

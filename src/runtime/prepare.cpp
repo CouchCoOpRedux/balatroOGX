@@ -29,6 +29,12 @@ const char kDefaultConfig[] =
     "	-- B360_SAFE_AREA = 0.95,\r\n"
     "	-- frames per second in the corner of the screen\r\n"
     "	-- B360_SHOW_FPS = true,\r\n"
+    "	-- 32: Balatro's pictures at full colour depth (default 16 bits: half\r\n"
+    "	-- the memory, the difference is hard to see)\r\n"
+    "	-- B360_TEXTURE_BITS = 32,\r\n"
+    "	-- false: Balatro's own card motion, which wobbles below 25 frames a\r\n"
+    "	-- second (default: steadied)\r\n"
+    "	-- B360_STEADY_CARDS = false,\r\n"
     "}\r\n";
 #else
 const bool kOgx = false;

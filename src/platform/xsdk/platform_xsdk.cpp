@@ -212,6 +212,8 @@ void logEmergency(const char* line) {
     if (write(g_logFile, buf, (size_t)n) > 0) fsync(g_logFile);
 }
 
+bool restartSelf() { return false; }
+
 void fatal(const char* msg) {
     log("FATAL: %s", msg);
     // Also in xSDK's own log (default.log), which is written at once.

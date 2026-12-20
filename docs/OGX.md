@@ -130,6 +130,11 @@ there is no game folder to make on a PC. On the first start
 3. `Balatro.exe` is deleted, last: if the power goes in between, the next
    start does it all again. A game folder from an earlier test build, with no
    `Balatro.exe` and no complete `ogx\` folder, has step 2 done again.
+4. The program restarts itself (`plat::restartSelf`: nxdk's `XLaunchXBE`
+   on its own path, a quick reboot). The conversion leaves the C heap in
+   pieces, and the first thing the game does, decoding the 1417x1417
+   Playstack logo, needs 8 MB in one piece: without the restart that ran
+   out of memory on the console.
 
 | File | What |
 |---|---|
@@ -208,7 +213,7 @@ small textures, 256-entry colour ramps and mesh coordinates.
 | `negative` | lightness turned over and hue reflected, as one matrix (a reflection about the grey axis) applied to 1 − colour in the combiners, plus the shader's grey |
 | `debuff` | the red cross pattern over the card |
 | `played`, `hologram` | the card tinted by a constant |
-| `vortex` | the run-start card's corners twisted as the vertex shader does (in the sprite's own pixel coordinates, recovered from its texture coordinates) |
+| `vortex` | the splash's incoming cards and the run-start card: each corner turned about the screen's centre as the vertex shader does (LÖVE 11 gives the shader sprite corners already in screen pixels) |
 | `flash` | the splash's white-out at its end |
 | `dissolve` (every card shader shares it) | shadows black at 30%; burning cards fade out instead of burning |
 | the rest (`skew`, ...) | as without a shader |
@@ -227,7 +232,15 @@ is recoloured about six times a second. The two files are streamed by a
 reader thread into a few frame slots (six of the background's 44 KB frames,
 eight of the flames'); a frame not read yet is drawn as the one before.
 
-Memory: the two splash logos get quarter-size textures
+Memory: Balatro's images become 16-bit A4R4G4B4 textures
+(`love.graphics._b360_textureBits`, set in `hooks.lua`; `B360_TEXTURE_BITS =
+32` in `b360_config.lua` keeps them at 32 bits). Colours and alpha go from 256
+steps to 16 (rounded): across the Joker sheet a channel moves by 3 of 255 on
+average, 17 at most, which in the pixel art is hard to see, and soft edges
+and shadows keep 16 levels of transparency. Textures in a round drop from
+about 21 MB to 11. The effects' own textures stay 32-bit.
+
+The two splash logos get quarter-size textures
 (`love.graphics._b360_shrinkImage`, set in `hooks.lua`; they are drawn a
 few hundred pixels across at most, and the shrinking keeps them drawn the
 same way), font atlas pages are 512x512 instead of 1024x1024, and the
@@ -240,6 +253,22 @@ renderer takes about 26 MB. The effects add about 1.5 MB (a few coloured
 background frames at 190 KB each, flames and patterns, and the streamed
 frames). `[nv2a] textures:` lines in the log show the total, and free
 memory, as it grows.
+
+### Controller pips and card motion (`hooks.lua`)
+
+- The controller's white and black buttons are SDL's left and right
+  shoulder buttons, so Balatro shows its "Lb"/"Rb" pips for them. On the
+  console those two pips are redrawn as a white and a black button, and the
+  Start and Back pips as small slate buttons with a triangle pointing right
+  and left; all four are drawn in Balatro's pip style at 60% of a face
+  button's size, a little high in their cells.
+- Steadier cards (from the first port): Balatro pulls a moving card toward
+  its target by (1 - e^(-50 dt)) x 35 x dt of the gap each frame; below about
+  25 frames a second that passes 1 and the card overshoots and swings back
+  (the wobble). On the console the pull is capped at 0.8, which changes
+  nothing at 30 frames a second and up. Only where cards are drawn changes,
+  never the game state. `B360_STEADY_CARDS = false` turns it off (the
+  replay test does, so its layout checksums stay comparable).
 
 ## Testing without a console
 
