@@ -81,21 +81,45 @@ folders) between the two. On Windows, the PC saves are in `%AppData%\Balatro`.
 
 ## Settings
 
-Most settings are in Balatro's own options menu. For a few extras, create a
-text file called `b360_config.lua` in `balatro360\game` on the console:
+Most settings are in Balatro's own options menu. A few extras go in a text
+file called `b360_config.lua` in the game folder:
+
+* **Original Xbox:** the `game` folder beside `default.xbe`. The first start
+  writes one with every setting listed and explained; remove the `--` in
+  front of a setting to use it.
+* **Xbox 360:** create it yourself in `balatro360\game`.
+
+It returns a table of settings; keep only the lines you want, for example:
 
 ```lua
 return {
     B360_SAFE_AREA = 0.92,  -- shrink the picture if your TV cuts off the edges
     F_RUMBLE = 1.0,         -- controller rumble strength; 0 turns it off
-    B360_FPS = 30,          -- always 30 fps, instead of switching between 60 and 30
-    B360_STICK_DEADZONE = 0.4, -- a bigger analog stick dead zone (the default is
-                            -- about 0.25; false for none)
-    B360_STICKS = false,    -- analog sticks off; the d-pad still works
 }
 ```
 
-Keep only the lines you want.
+| Setting | What it does | Default | Consoles |
+|---|---|---|---|
+| `B360_SAFE_AREA = 0.92` | Shrinks the picture to this share of the screen, for TVs that cut off the edges (1 = all of it) | 1 | both |
+| `F_RUMBLE = 1.0` | Controller rumble strength; 0 turns it off | 0.5 | both |
+| `B360_STICK_DEADZONE = 0.4` | The analog sticks' dead zone, 0 to 0.9 of their travel, for a stick that drifts; `false` for none | about 0.25 | both |
+| `B360_STICKS = false` | Analog sticks off; the d-pad still works | on | both |
+| `B360_SHOW_FPS = true` | Frames per second in the top left corner | off | both |
+| `B360_LOG_PERF = 10` | Writes frame times and memory to the log every 10 seconds | 10 on the original Xbox (in the file first start writes), off on the 360 | both |
+| `B360_DESC_SCALE = 1.2` | Size of the description text in popups, the shop and the collection (0.5 to 2; 1 is Balatro's own size) | 1.4 on the original Xbox, 1 on the 360 | both |
+| `B360_STEADY_CARDS = false` | Balatro's own card motion, which wobbles below about 25 frames a second; a number from 0.3 to 1 steadies it more or less (lower is steadier) | steadied (0.8) on the original Xbox, Balatro's own on the 360 | both |
+| `B360_SOUND = false` | No sound: music, ambience and effects | on | original Xbox |
+| `B360_TEXTURE_BITS = 32` | Balatro's pictures at full colour depth instead of 16-bit (uses about 10 MB more memory, which the Xbox doesn't have to spare) | 16 | original Xbox |
+| `B360_GC_MS = 1.0` | Advanced: milliseconds a frame for Lua's garbage collector | 1.0 | original Xbox |
+| `B360_GC_CEILING_MB = 16` | Advanced: Lua heap size (MB) above which it collects everything at once | 16 | original Xbox |
+| `B360_MEMORY_RESERVE = 8` | Advanced: below this many MB free, collect in full when the heap has doubled | 8 on the original Xbox, 32 on the 360 | both |
+| `B360_FPS = 30` | Frame rate: 60, 30, or `"auto"` (60 while the game keeps up, otherwise a steady 30) | `"auto"` | Xbox 360 |
+| `B360_MODS = false` | Plays without mods (see [Mods](#mods)) | on | Xbox 360 |
+| `B360_MOD_SPEEDUPS = false` | Leaves out Balatro360's own patches to Steamodded | on | Xbox 360 |
+
+Settings for testing and development (profiling, logging, replays) are in
+[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) and, for the original Xbox,
+[docs/OGX.md](docs/OGX.md).
 
 ## Mods
 
@@ -141,6 +165,32 @@ Lost Edition 1.2.2 and JokerDisplay 2.0.9.
 * **Anything else:** please
   [open an issue](https://github.com/dougieprishpreed/balatro360/issues) and
   attach `b360.log` and `default.log` from the `balatro360` folder.
+
+## Built with
+
+**Original Xbox (Balatro OGX):**
+
+* [nxdk](https://github.com/XboxDev/nxdk), the open original Xbox
+  development kit: its clang/LLVM-based toolchain and lld linker, `cxbe`
+  (makes the XBE), pbkit (the NV2A GPU's push buffers), PDCLib, libc++ and
+  SDL2 (controllers and sound).
+* NVIDIA's Cg compiler (`cgc`) and nxdk's `vp20compiler`, at development
+  time only: they compiled the renderer's small vertex program, whose
+  output is in the source.
+* Python 3, for the build's helper scripts.
+* Libraries in this repository: Lua 5.1.5, LuaBitOp, stb, miniz, and for
+  exact numbers on the Xbox's CPU, Google's double-conversion, ARM's
+  optimized-routines and FreeBSD's `sin`/`cos` via openlibm (see
+  [THIRD_PARTY.md](THIRD_PARTY.md)).
+* For testing: GCC (32-bit Pentium III-like builds of the game on a PC), a
+  software NV2A simulator (in this repository, `make ogx-sim-nv2a`), the
+  OpenGL PC build under Xvfb for side-by-side pictures, and Valgrind for
+  instruction counts; then a softmodded Xbox on a CRT.
+
+**Xbox 360 (Balatro360):** the open [xSDK](https://github.com/xenosworks/xsdk)
+toolchain, [vulkan4xenon](https://github.com/xenosworks/vulkan4xenon),
+[glslang-xenon](https://github.com/xenosworks/glslang-xenon) and
+[LuaJIT](https://luajit.org).
 
 ## Credits
 
