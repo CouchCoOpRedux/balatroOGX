@@ -29,8 +29,10 @@
 #include "../../platform/platform.h"
 
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 #include <vector>
+#include <map>
 
 namespace gfx {
 namespace {
@@ -277,6 +279,11 @@ public:
         requestLocked(frame);
         return NULL;
     }
+    // Reads a frame now (the first one wanted, with nothing to stand in).
+    bool readNow(int frame, std::vector<u8>& out) {
+        if (frame < 0 || frame >= count) return false;
+        return plat::fileReadAt(path, (i64)header + (i64)frame * frameBytes, frameBytes, out) && out.size() == frameBytes;
+    }
     // Asks for a frame to be read ahead.
     void want(int frame) {
         plat::Lock lock(mu);
@@ -343,6 +350,12 @@ void frameReader(void*) {
             r = g_frameQueue.front();
             g_frameQueue.erase(g_frameQueue.begin());
         }
+#ifdef B360_NV2A_SIM
+        // Testing: B360_NV2A_SLOW_DISK=ms makes each read that slow, as the
+        // console's disk can be.
+        static int slow = getenv("B360_NV2A_SLOW_DISK") ? atoi(getenv("B360_NV2A_SLOW_DISK")) : 0;
+        if (slow > 0) plat::sleep(slow / 1000.0);
+#endif
         r.file->load(r.slot, r.frame);
     }
 }
@@ -370,7 +383,7 @@ public:
           stages(0), layout(0), c1(0), c1Valid(false), frameNo(0), dynFullLogged(false), textureBits(32), makingEffect(false), effectsState(0),
           fieldMax(0), fieldHalf(0), fieldFps(0), fieldLoop(0), flameFps(0), flameMax(0) {
         for (uint32_t i = 0; i < kExtraBuffers; ++i) extraUsed[i] = false;
-        swirlKey[0] = swirlKey[1] = 0;
+        lastFieldFrame[0] = lastFieldFrame[1] = -1;
         for (int i = 0; i < nv2afx::PATTERN_COUNT; ++i) patternKey[i] = 0;
     }
 
@@ -756,7 +769,10 @@ private:
     std::vector<MeshVertex> mesh;
     std::vector<uint32_t> pixels;
     uint32_t ramp[256];
-    u64 swirlKey[2];  // what was last drawn, to stand in for a frame not read yet
+    std::vector<u8> lastField[2];  // the last field frames read, to stand in for one not read yet
+    int lastFieldFrame[2];
+    std::map<int, std::vector<u8> > lastNoise;  // likewise for each flame (by id)
+    std::map<int, int> lastNoiseFrame;
     // One pattern per edition and frame.
     u64 patternKey[nv2afx::PATTERN_COUNT];
 
@@ -1110,7 +1126,7 @@ private:
             fieldMax = rdF(&h[24]);
             fieldHalf = rdF(&h[28]);
             if (frames > 1 && fw == kFieldSize && fh == kFieldSize && fieldFps > 0 && fieldLoop > 0) {
-                field.open(dir + "bgfield2.bin", 32, (u32)(fw * fh), frames, 6);
+                field.open(dir + "bgfield2.bin", 32, (u32)(fw * fh), frames, 8);
                 effectsState = 1;
             }
         }
@@ -1119,7 +1135,7 @@ private:
             flameFps = rdF(&h[16]);
             flameMax = rdF(&h[20]);
             if (frames > 0 && rd32(&h[8]) == kFlameSize && rd32(&h[12]) == kFlameSize && flameFps > 0)
-                flames.open(dir + "flame.bin", 32, kFlameSize * kFlameSize, frames, 8);
+                flames.open(dir + "flame.bin", 32, kFlameSize * kFlameSize, frames, 16);
         }
         plat::log("[nv2a] effects: background field %s, flames %s", effectsState > 0 ? "streamed" : "missing (plain colour)",
                   flames.count ? "streamed" : "missing (not drawn)");
@@ -1206,35 +1222,31 @@ private:
             m.v = m.v1 = v * size;
         }
     };
+    // A field frame coloured with the current ramp. A frame not read from
+    // disk yet is stood in for by the last one that was (kept here), still
+    // coloured with the current ramp: the splash's white-out changes the
+    // ramp every frame, and an old colouring flashed back.
     NvTexture* fieldTexture(int frame, u64 rampKey, int which) {
-        u64 key = mixKey(rampKey, (float)frame);
-        bool fresh;
-        NvTexture* t = NULL;
-        // Already coloured?
-        for (size_t i = 0; i < dyn.size(); ++i)
-            if (dyn[i].key == key && dyn[i].tex->width == kFieldSize) {
-                dyn[i].used = frameNo;
-                swirlKey[which] = key;
-                return dyn[i].tex;
-            }
         const u8* f = field.get(frame);
-        if (!f) {
-            // Not read yet: what was drawn last, if it's still there.
-            for (size_t i = 0; i < dyn.size(); ++i)
-                if (dyn[i].key == swirlKey[which] && swirlKey[which]) {
-                    dyn[i].used = frameNo;
-                    return dyn[i].tex;
-                }
+        if (f) {
+            lastField[which].assign(f, f + (size_t)kFieldSize * kFieldSize);
+            lastFieldFrame[which] = frame;
+        } else if (!lastField[which].empty() || field.readNow(frame, lastField[which])) {
+            if (lastFieldFrame[which] < 0) lastFieldFrame[which] = frame;
+            f = &lastField[which][0];
+            frame = lastFieldFrame[which];
+        } else {
             return NULL;
         }
-        t = dynTexture(kFieldSize, kFieldSize, key, fresh);
+        u64 key = mixKey(rampKey, (float)frame);
+        bool fresh;
+        NvTexture* t = dynTexture(kFieldSize, kFieldSize, key, fresh);
         if (!t) return NULL;
         if (fresh) {
             pixels.resize((size_t)kFieldSize * kFieldSize);
             for (size_t i = 0; i < pixels.size(); ++i) pixels[i] = ramp[f[i]];
             fillTexture(t, &pixels[0]);
         }
-        swirlKey[which] = key;
         return t;
     }
     bool drawSwirl(NvShader* s, const Vertex* verts, int count, BlendMode bm) {
@@ -1283,7 +1295,7 @@ private:
         pos *= fieldFps;
         int f0 = (int)pos % field.count, f1 = (f0 + 1) % field.count;
         float frac = pos - floorf(pos);
-        field.want((f1 + 1) % field.count);
+        for (int k = 1; k <= 3; ++k) field.want((f1 + k) % field.count);
         NvTexture* ta = fieldTexture(f0, rampKey, 0);
         NvTexture* tb = fieldTexture(f1, rampKey, 1);
         if (!ta) return false;
@@ -1347,8 +1359,19 @@ private:
         float time = s->get("time", 0, 0.0f), id = s->get("id", 0, 0.0f);
         int frame = (int)floorf(time * flameFps + id * 37.0f) % flames.count;
         if (frame < 0) frame += flames.count;
-        flames.want((frame + 1) % flames.count);
+        for (int k = 1; k <= 3; ++k) flames.want((frame + k) % flames.count);
+        // A noise frame not read yet: the last one read for this flame (the
+        // flame was skipped before, and flickered).
+        int key_id = (int)floorf(id * 16.0f + 0.5f);
         const u8* noise = flames.get(frame);
+        if (noise) {
+            lastNoise[key_id].assign(noise, noise + kFlameSize * kFlameSize);
+            lastNoiseFrame[key_id] = frame;
+        } else if (!lastNoise[key_id].empty() || flames.readNow(frame, lastNoise[key_id])) {
+            if (!lastNoiseFrame.count(key_id)) lastNoiseFrame[key_id] = frame;
+            noise = &lastNoise[key_id][0];
+            frame = lastNoiseFrame[key_id];
+        }
         float c1[4], c2[4];
         for (int i = 0; i < 4; ++i) {
             c1[i] = s->get("colour_1", i, 1.0f);

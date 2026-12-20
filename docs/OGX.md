@@ -229,8 +229,13 @@ textures:` in the log if it runs out), each reused once the GPU can no
 longer be reading it (three frames later); a coloured background frame is
 kept while its colours and frame number are unchanged, so the background
 is recoloured about six times a second. The two files are streamed by a
-reader thread into a few frame slots (six of the background's 44 KB frames,
-eight of the flames'); a frame not read yet is drawn as the one before.
+reader thread into a few frame slots (eight of the background's 44 KB
+frames, sixteen of the flames'), asking three frames ahead. A frame not read
+in time is stood in for by the last one that was, coloured for the current
+moment (the background's colours can change every frame, as in the splash's
+white-out; an old colouring stood in for it at first and flickered). The
+very first frame is read directly. `B360_NV2A_SLOW_DISK=<ms>` makes the
+simulator's reads that slow, to test this.
 
 Memory: Balatro's images become 16-bit A4R4G4B4 textures
 (`love.graphics._b360_textureBits`, set in `hooks.lua`; `B360_TEXTURE_BITS =
