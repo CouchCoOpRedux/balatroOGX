@@ -211,7 +211,7 @@ small textures, 256-entry colour ramps and mesh coordinates.
 | `holo`, `foil` | the card plus a pattern laid over it in its own coordinates |
 | `voucher`, `booster`, `negative_shine` | the shine pattern over the card |
 | `negative` | lightness turned over and hue reflected, as one matrix (a reflection about the grey axis) applied to 1 − colour in the combiners, plus the shader's grey |
-| `debuff` | the red cross pattern over the card |
+| `debuff` | the card's lightness in red: bright red on the cross (opaque), a dull red at 30% elsewhere, from a pattern at twice the others' resolution |
 | `played`, `hologram` | the card tinted by a constant |
 | `vortex` | the splash's incoming cards and the run-start card: each corner turned about the screen's centre as the vertex shader does (LÖVE 11 gives the shader sprite corners already in screen pixels) |
 | `flash` | the splash's white-out at its end |

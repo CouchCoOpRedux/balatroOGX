@@ -245,9 +245,13 @@ void pattern(Pattern p, const float args[4], float time, int w, int h, uint32_t*
                 break;
             }
             case DEBUFF: {
+                // debuff.fs replaces the card's colour: on the cross red
+                // (saturation 0.7) at 0.8 of the card's lightness, opaque;
+                // elsewhere a dull red (saturation 0.25) at 0.7 of it, at 30%.
+                // As lightness x this colour x 2 (the combiners), unsigned.
                 float wdt = (args[1] != 0.0f) ? 0.1f : 0.0f;
                 bool cross = (u + v > 1 - wdt && u + v < 1 + wdt) || ((1 - u) + v > 1 - wdt && (1 - u) + v < 1 + wdt);
-                c = cross ? signedArgb(0.55f, 0.05f, 0.05f, 1.0f) : signedArgb(0.12f, 0.0f, 0.0f, 0.3f);
+                c = cross ? argb(0.8f, 0.24f, 0.24f, 1.0f) : argb(0.44f, 0.14f, 0.14f, 0.3f);  // matched to the PC
                 break;
             }
             default:

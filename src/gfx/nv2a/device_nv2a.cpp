@@ -86,7 +86,7 @@ struct Comb {
     uint32_t factor0[6], factor1[6];
 };
 
-enum CombId { COMB_MODULATE, COMB_LERP, COMB_AFFINE, COMB_INVERT, COMB_LUMA, COMB_ADD_PATTERN, COMB_COUNT };
+enum CombId { COMB_MODULATE, COMB_LERP, COMB_AFFINE, COMB_INVERT, COMB_LUMA, COMB_ADD_PATTERN, COMB_TINT, COMB_COUNT };
 
 // texture x vertex colour x C0
 const Comb kModulate = {2,
@@ -150,7 +150,16 @@ const Comb kAddPattern = {2,
                           {ins(kSrcTex0 | kAlpha, kSrcTex1 | kAlpha, 0, 0), ins(kSrcSpare0 | kAlpha, kSrcDiffuse | kAlpha, 0, 0)},
                           {kAbToSpare0, kAbToSpare0}};
 
-const Comb* const kCombs[COMB_COUNT] = {&kModulate, &kLerp, &kAffine, &kInvertComb, &kLuma, &kAddPattern};
+// Debuff: (texture . C0) x texture 1 x 2 x vertex colour, alpha texture x
+// texture 1 x vertex: the card's lightness in the pattern's colour.
+const Comb kTint = {3,
+                    {ins(kSrcTex0, kSrcC0, 0, 0), ins(kSrcSpare0, kSrcTex1, 0, 0), ins(kSrcSpare0, kSrcDiffuse, 0, 0)},
+                    {kAbToSpare0 | kDotAb, kAbToSpare0 | kTimes2, kAbToSpare0},
+                    {ins(kSrcTex0 | kAlpha, kSrcTex1 | kAlpha, 0, 0), ins(kSrcSpare0 | kAlpha, kSrcDiffuse | kAlpha, 0, 0),
+                     ins(kSrcSpare0 | kAlpha, kOne, 0, 0)},
+                    {kAbToSpare0, kAbToSpare0, kAbToSpare0}};
+
+const Comb* const kCombs[COMB_COUNT] = {&kModulate, &kLerp, &kAffine, &kInvertComb, &kLuma, &kAddPattern, &kTint};
 
 const uint32_t kExtraBuffers = 1;          // canvases: Balatro draws into one, G.CANVAS
 const uint32_t kPushBufferSize = 1 << 20;  // power of two; a busy frame uses ~300 KB
@@ -1467,14 +1476,17 @@ private:
         float time = s->get("time", 0, 0.0f);
         u64 key = mixKey(mixKey(0xED17ull + (u64)pat * 977, (float)frameNo), (float)(size_t)s);
         bool fresh;
-        NvTexture* p = dynTexture(kPatternW, kPatternH, key, fresh);
+        // The debuff cross is a thin line: twice the resolution (it doesn't
+        // move, so it's made once a frame like the rest, at little cost).
+        int pw = pat == nv2afx::DEBUFF ? kPatternW * 2 : kPatternW, ph = pat == nv2afx::DEBUFF ? kPatternH * 2 : kPatternH;
+        NvTexture* p = dynTexture(pw, ph, key, fresh);
         if (!p) {
             drawPlain(verts, count, t, bm, 0xFFFFFFFFu, COMB_MODULATE, fade);
             return;
         }
         if (fresh) {
-            pixels.resize(kPatternW * kPatternH);
-            nv2afx::pattern(pat, args, time, kPatternW, kPatternH, &pixels[0]);
+            pixels.resize((size_t)pw * ph);
+            nv2afx::pattern(pat, args, time, pw, ph, &pixels[0]);
             fillTexture(p, &pixels[0]);
         }
         Local l = localOf(s);
@@ -1486,8 +1498,8 @@ private:
             m.r = q.r; m.g = q.g; m.b = q.b; m.a = q.a * fade;
             m.u = q.u * t->width;
             m.v = q.v * t->height;
-            m.u1 = (q.u * l.sx - l.ox) * kPatternW;
-            m.v1 = (q.v * l.sy - l.oy) * kPatternH;
+            m.u1 = (q.u * l.sx - l.ox) * pw;
+            m.v1 = (q.v * l.sy - l.oy) * ph;
         }
         setStages(2);
         setLayout(kDwordsPerVertex2);
@@ -1496,6 +1508,9 @@ private:
         setBlend((int)bm);
         if (pat == nv2afx::POLYCHROME) {
             setComb(COMB_LUMA);
+            setC0(packArgb(0.30f, 0.59f, 0.11f, 1));
+        } else if (pat == nv2afx::DEBUFF) {
+            setComb(COMB_TINT);
             setC0(packArgb(0.30f, 0.59f, 0.11f, 1));
         } else {
             setComb(COMB_ADD_PATTERN);
