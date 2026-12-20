@@ -339,9 +339,35 @@ each edition's loop took 100-200 ms to make, once. Lua's own time in a round
 port's: most of each frame is still Balatro's Lua (its update, and most of
 its draw).
 
-Not redone yet: the first port's native card movement (l_move.cpp: Moveable
-move/align/glue/juice and prep_draw in C++, about a third of a busy
-screen's Lua work) and its GPU-coloured background.
+Stage 8: native card movement (`src/runtime/l_move.cpp`, rewritten from
+the first port's description). Moveable:move and every method it calls
+(align_to_major, glue_to_major, move_with_major, move_xy/r/scale/wh/juice,
+calculate_parrallax, lr_clamp, get_major) and prep_draw run in C++ for
+every card, text and UI element each frame:
+
+- Only for the files they were written from: hooks.lua checks FNV-1a hashes
+  of engine/moveable.lua, EMPTY and prep_draw (misc_functions.lua);
+  anything else, a mod, or a class with its own version of one of the
+  methods keeps the game's Lua. `B360_NATIVE_MOVE = false` keeps it too.
+- The same arithmetic in the same order on the same doubles (x87 at 53
+  bits on the console, no fused multiply-adds), so positions match to the
+  last bit. Table reads follow Lua's rules (`__index` chains); a write to a
+  key already there is done in place with the GC barrier, anything else
+  goes through the API, so tables even grow keys in the same order (a
+  multiple assignment stores its last target first, as Lua does).
+  align_to_major returns early natively and calls the game's own when an
+  alignment changed. A call on another object (`role.major:move`) goes
+  through the method it has, so Card:move and the others still run.
+- Steady cards: the cap is applied in C++ with the same formula as the Lua
+  version.
+- Checked: both replays identical (layout checksums include every drawn
+  position); the replay with steady cards gives the same checksums in Lua
+  and C++; prep_draw against the game's Lua on every object every 100
+  frames, four argument sets each (45,000 transforms, all identical). In
+  valgrind over the replay's first 1000 frames, 20% fewer instructions
+  overall (25.9 G to 20.7 G).
+
+Not redone yet: the first port's GPU-coloured background.
 
 ## Testing without a console
 

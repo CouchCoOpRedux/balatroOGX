@@ -64,6 +64,7 @@ setting to use it. For example:
     B360_DESC_SCALE = 1,     -- descriptions at Balatro's own size (default 1.4)
     B360_TEXTURE_BITS = 32,  -- full colour depth for pictures (uses more memory)
     B360_STEADY_CARDS = false, -- Balatro's own card motion
+    B360_NATIVE_MOVE = false,  -- card movement in Balatro's own Lua (slower)
 
 
 What's different from the PC version

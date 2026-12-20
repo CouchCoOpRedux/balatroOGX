@@ -2508,6 +2508,41 @@ const luaL_Reg kFuncs[] = {
 
 }  // namespace
 
+// The transforms for native code (l_move.cpp's prep_draw), with the same
+// conversions as love.graphics.push/translate/scale/rotate above.
+void gfx_push(lua_State* L) {
+    if (g_stack.size() >= 64) luaL_error(L, "Maximum stack depth reached (more pushes than pops?)");
+    StackEntry e;
+    e.m = g_transform;
+    e.hasState = false;
+    e.state = g_state;   // unused (no "all"), but copied in full
+    g_stack.push_back(e);
+}
+void gfx_translate(lua_State* L, double x, double y) {
+    (void)L;
+    Matrix m;
+    m.e = (float)x;
+    m.f = (float)y;
+    g_transform = g_transform * m;
+}
+void gfx_scale(lua_State* L, double sx, double sy) {
+    (void)L;
+    Matrix m;
+    m.a = (float)sx;
+    m.d = (float)sy;
+    g_transform = g_transform * m;
+}
+void gfx_rotate(lua_State* L, double angle) {
+    (void)L;
+    float a = (float)angle;
+    Matrix m;
+    m.a = cosf(a);
+    m.b = sinf(a);
+    m.c = -m.b;
+    m.d = m.a;
+    g_transform = g_transform * m;
+}
+
 int graphicsWidth() { return g_dev ? g_dev->width() : 1280; }
 int graphicsHeight() { return g_dev ? g_dev->height() : 720; }
 

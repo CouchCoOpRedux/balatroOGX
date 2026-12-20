@@ -107,6 +107,7 @@ lua_State* newLuaState(bool mainThread) {
     if (mainThread) {
         open_graphics(L);
         open_accel(L);
+        open_move(L);
     }
 
     runEmbedded(L, kLua_common, kLua_common_size, "=[b360 common]", 0);

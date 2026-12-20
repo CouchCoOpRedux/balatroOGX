@@ -26,6 +26,9 @@ local hooks = {}
 --                             own Lua (slower; the same picture)
 --     B360_NATIVE_COLLISION = false  test the cursor against nodes in the
 --                             game's own Lua (slower; the same result)
+--     B360_NATIVE_MOVE = false   move cards, text and UI and place them for
+--                             drawing in the game's own Lua (slower; the
+--                             same motion)
 --     B360_CRT_BLOOM = "original"  the CRT bloom setting's own 49 samples a
 --                             pixel instead of 9 (far slower on the console)
 --     B360_INTERPOLATE = true at 30 fps, show a frame halfway between each
@@ -1204,12 +1207,15 @@ local function install_gc_pace(cfg)
 	end
 end
 
+local check_native_move   -- (below, with the native movement)
+
 -- Called by boot.lua after main.lua (and every module it requires) loaded.
 function love._b360_postmain()
 	if modded() then
 		-- Mods replace base classes' methods after this point; copies in the
 		-- subclasses would hide those changes.
 		print("[b360] mods loaded: class methods left unflattened")
+		check_native_move(true)
 		install_gc_pace(config())
 		-- Steamodded opens and closes the credits overlay while the splash
 		-- screen is prepared, which leaves the cursor's place before it (the
@@ -1247,6 +1253,7 @@ function love._b360_postmain()
 	else
 		local copied, n = flatten_classes()
 		print(string.format("[b360] flattened %d methods into %d classes", copied or 0, n or 0))
+		check_native_move(false)
 		if on_ogx() then install_gc_pace(config()) end
 	end
 	-- Balatro prints "LONG DT @ <time>: <dt>" for every frame over 50 ms
@@ -1281,11 +1288,79 @@ end
 -- drawn moves (VT); where they are (T), and so the game, is untouched.
 --   B360_STEADY_CARDS = false   Balatro's own motion (default: on, on the original Xbox)
 --   B360_STEADY_CARDS = 0.6     a stronger cap (any number from 0.3 to 1)
+-- Moveable:move and the methods it calls (move_xy, move_r, get_major...)
+-- run for every card, text and UI element every frame, about a third of a
+-- busy screen's Lua work on the original Xbox: love._b360_nativeMove
+-- (l_move.cpp) has the same code in C++, giving the same numbers, for the
+-- moveable.lua it was written from (Balatro 1.0.1o; and EMPTY from
+-- misc_functions.lua, which get_major uses). With steady cards it caps
+-- move_xy's pull the same way. b360_config.lua: B360_NATIVE_MOVE = false
+-- keeps the game's Lua.
+local MOVEABLE_FNV, EMPTY_FNV = 95889503, 1999037414
+local native_move
+local function install_native_move(kmax)
+	local native = love._b360_nativeMove
+	if not native or config().B360_NATIVE_MOVE == false or type(bit) ~= "table" then return end
+	local source = game_source("engine/moveable.lua")
+	local misc = game_source("functions/misc_functions.lua") or ""
+	local a = misc:find("function EMPTY(t)", 1, true)
+	local z = misc:find("function interp(", 1, true)
+	if not source or fnv1a(source) ~= MOVEABLE_FNV or not a or not z or fnv1a(misc:sub(a, z - 1)) ~= EMPTY_FNV then
+		print("[b360] movement: the game's own (engine/moveable.lua isn't the one this runtime knows)")
+		return
+	end
+	local fns = native(Moveable.align_to_major, kmax or 0)
+	local orig = {}
+	for name, f in pairs(fns) do
+		orig[name] = Moveable[name]
+		Moveable[name] = f
+	end
+	native_move = {fns = fns, orig = orig}
+	print("[b360] movement: native" .. ((kmax or 0) > 0 and string.format(" (steady cards %.2f)", kmax) or ""))
+end
+
+-- The native move calls the other native methods directly on the same object,
+-- which is only right while no class has its own version of them (the game
+-- has none; a mod might) and Moveable still has the native ones. Otherwise
+-- every class gets the game's Lua back. Called after main.lua loaded, and
+-- with mods (which change methods later), the game's Lua stays.
+function check_native_move(with_mods)
+	if not native_move then return end
+	local fns, orig = native_move.fns, native_move.orig
+	local why = with_mods and "mods loaded" or nil
+	for name, f in pairs(fns) do
+		if Moveable[name] ~= f then why = "Moveable." .. name .. " was replaced" end
+	end
+	if not why then
+		for _, v in pairs(_G) do
+			if type(v) == "table" and rawget(v, "__index") == v and rawget(v, "super") ~= nil then
+				for name, f in pairs(fns) do
+					local own = rawget(v, name)
+					if name ~= "move" and own ~= nil and own ~= f then why = "a class has its own " .. name end
+				end
+			end
+		end
+	end
+	if not why then return end
+	print("[b360] movement: the game's own (" .. why .. ")")
+	for _, v in pairs(_G) do
+		if type(v) == "table" and rawget(v, "__index") == v then
+			for name, f in pairs(fns) do
+				if rawget(v, name) == f then rawset(v, name, orig[name]) end
+			end
+		end
+	end
+	native_move = nil
+end
+
 hooks["engine/moveable"] = function()
 	if type(Moveable) ~= "table" or type(Moveable.move_xy) ~= "function" then return end
 	local setting = config().B360_STEADY_CARDS
 	if setting == nil then setting = on_ogx() end
-	if not setting then return end
+	if not setting then
+		install_native_move(0)
+		return
+	end
 	local kmax = tonumber(setting) or 0.8
 	kmax = math.max(0.3, math.min(1, kmax))
 	local sqrt, abs = math.sqrt, math.abs
@@ -1310,6 +1385,27 @@ hooks["engine/moveable"] = function()
 			if abs(VT.y - T.y) < 0.01 and abs(vel.y) < 0.01 then VT.y = T.y; vel.y = 0 end
 		end
 	end
+	install_native_move(kmax)
+end
+
+-- prep_draw (functions/misc_functions.lua: the transform for drawing each
+-- card, text and UI element) in C++ (l_move.cpp), for the one it was written
+-- from. B360_NATIVE_MOVE = false keeps the game's.
+local PREP_DRAW_FNV = 527899493
+hooks["functions/misc_functions"] = function()
+	local native = love._b360_nativePrepDraw
+	if not native or config().B360_NATIVE_MOVE == false or type(prep_draw) ~= "function" or type(bit) ~= "table" then
+		return
+	end
+	local misc = game_source("functions/misc_functions.lua") or ""
+	local a = misc:find("function prep_draw(", 1, true)
+	local z = misc:find("function get_chosen_triangle_from_rect(", 1, true)
+	if not a or not z or fnv1a(misc:sub(a, z - 1)) ~= PREP_DRAW_FNV then
+		print("[b360] prep_draw: the game's own (functions/misc_functions.lua isn't the one this runtime knows)")
+		return
+	end
+	prep_draw = native()
+	print("[b360] prep_draw: native")
 end
 
 -- Wrap require so hooks run once their module has loaded.
