@@ -157,8 +157,10 @@ there is no game folder to make on a PC. On the first start
 
 The sound is resampled with a windowed-sinc filter; the background and
 flame files are the shaders' own loops worked out on the CPU. On `make ogx-sim` the
-whole first start takes 8 seconds (the background field 4.6 of them); the
-console's CPU is much slower, so expect a few minutes there.
+whole first start takes 8 seconds (the background field 4.6 of them). On the
+console (1.0.0) it takes 2 minutes 23 seconds: unpacking 10.7 s, music 37.7 s,
+ambient sounds 6.7 s, sound effects 9.1 s, background 69.9 s, flames 9.0 s,
+then the restart.
 
 ### Sound
 
