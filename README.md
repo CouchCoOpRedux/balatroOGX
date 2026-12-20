@@ -1,6 +1,6 @@
 # BalatroOGX
 
-Play [Balatro](https://www.playbalatro.com/) on your Xbox 360.
+Play [Balatro](https://www.playbalatro.com/) on your Original Xbox.
 
 BalatroOGX is an unofficial, fan-made port.
 **The game isn't included:** you need your own copy of Balatro for PC.
