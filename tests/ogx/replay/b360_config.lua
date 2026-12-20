@@ -207,7 +207,8 @@ end
 print("[replay] loaded")
 -- 1x textures, as on the original Xbox (the checksums are the same with
 -- the 2x set: textures don't change the game's state)
--- B360_STEADY_CARDS = false: Balatro's own card motion on every build, so the
--- layout checksums don't depend on the original Xbox's steadier cards (which
--- change only where cards are drawn mid-move, never the game state).
-return {B360_RENDER_THREAD = false, B360_FORCE_1X = true, B360_STEADY_CARDS = false}
+-- B360_STEADY_CARDS = false and B360_DESC_SCALE = 1: Balatro's own card
+-- motion and description size on every build, so the layout checksums don't
+-- depend on the original Xbox's defaults (which change only how things are
+-- drawn, never the game state).
+return {B360_RENDER_THREAD = false, B360_FORCE_1X = true, B360_STEADY_CARDS = false, B360_DESC_SCALE = 1}

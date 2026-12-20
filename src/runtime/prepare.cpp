@@ -35,6 +35,9 @@ const char kDefaultConfig[] =
     "	-- false: Balatro's own card motion, which wobbles below 25 frames a\r\n"
     "	-- second (default: steadied)\r\n"
     "	-- B360_STEADY_CARDS = false,\r\n"
+    "	-- size of the description text in popups, the shop and the collection\r\n"
+    "	-- (default 1.4; Balatro's own size is 1)\r\n"
+    "	-- B360_DESC_SCALE = 1,\r\n"
     "}\r\n";
 #else
 const bool kOgx = false;

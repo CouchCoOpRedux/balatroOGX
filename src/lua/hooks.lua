@@ -227,13 +227,13 @@ end
 -- what SDL (and so Balatro) calls the left and right shoulder buttons, and
 -- its Start and Back are Balatro's start and back: redraw those four pips
 -- in Balatro's style (a 2-pixel outline, a light band at the top and a dark
--- one at the bottom), 60% the size of the face buttons' and a little high in
--- their cells, as the small buttons sit on screen. Start and Back get a
--- triangle pointing right and left.
-local function draw_pip(data, x0, cell, look, glyph)
+-- one at the bottom). White and black are 60% the size of the face buttons'
+-- and a little high in their cells, as the small buttons sit on screen;
+-- Start and Back are full size, with a triangle pointing right and left.
+local function draw_pip(data, x0, cell, look, glyph, size, lift)
 	local s = cell / 32
-	local R = 14 * s * 0.6
-	local cx, cy = cell / 2, cell / 2 - 3 * s
+	local R = 14 * s * size
+	local cx, cy = cell / 2, cell / 2 - lift * s
 	for y = 0, cell - 1 do
 		for x = 0, cell - 1 do
 			local dx, dy = x + 0.5 - cx, y + 0.5 - cy
@@ -271,12 +271,30 @@ local function xbox_button_pips(self)
 	local slate = {body = {79, 99, 103}, outline = {57, 71, 74}, light = {103, 124, 129}, shade = {69, 85, 88}, glyph = {255, 255, 255}}
 	-- cells in Balatro's create_button_binding_pip: 4 leftshoulder,
 	-- 5 rightshoulder, 8 start, 9 back
-	draw_pip(data, 4, cell, {body = {222, 224, 220}, outline = {57, 71, 74}, light = {255, 255, 255}, shade = {160, 166, 168}})
-	draw_pip(data, 5, cell, {body = {34, 36, 40}, outline = {150, 158, 160}, light = {92, 96, 100}, shade = {16, 17, 19}})
-	draw_pip(data, 8, cell, slate, 1)
-	draw_pip(data, 9, cell, slate, -1)
+	draw_pip(data, 4, cell, {body = {222, 224, 220}, outline = {57, 71, 74}, light = {255, 255, 255}, shade = {160, 166, 168}}, nil, 0.6, 3)
+	draw_pip(data, 5, cell, {body = {34, 36, 40}, outline = {150, 158, 160}, light = {92, 96, 100}, shade = {16, 17, 19}}, nil, 0.6, 3)
+	draw_pip(data, 8, cell, slate, 1, 1, 0)
+	draw_pip(data, 9, cell, slate, -1, 1, 0)
 	local made, image = pcall(love.graphics.newImage, data, {mipmaps = true, dpiscale = self.SETTINGS.GRAPHICS.texture_scaling})
 	if made and image then atlas.image = image end
+end
+
+-- Description text (what jokers, vouchers, tags... do) is drawn at
+-- 0.32 x the font's DESCSCALE (G.LANG.font, game.lua); Balatro multiplies it
+-- by 1.5 for its mobile layout (G.F_MOBILE_UI, unused on PC). Popups size
+-- themselves to their text, so only that text grows; names, cards and the
+-- rest of the screen keep their size. Fonts are shared between languages,
+-- so each one's own value is scaled once. From the first OGX port:
+--   B360_DESC_SCALE = 1.4   (original Xbox default; 1 is Balatro's size,
+--                            0.5 to 2)
+local function apply_desc_scale(G)
+	local font = G.LANG and G.LANG.font
+	if type(font) ~= "table" or type(font.DESCSCALE) ~= "number" then return end
+	local scale = tonumber(config().B360_DESC_SCALE)
+	if not scale then scale = on_ogx() and 1.4 or 1 end
+	scale = math.max(0.5, math.min(2, scale))
+	font.b360_desc_base = font.b360_desc_base or font.DESCSCALE
+	font.DESCSCALE = font.b360_desc_base * scale
 end
 
 hooks["game"] = function()
@@ -371,6 +389,7 @@ hooks["game"] = function()
 		local orig_set_language = Game.set_language
 		Game.set_language = function(self, ...)
 			local r = orig_set_language(self, ...)
+			apply_desc_scale(self)
 			local font = self.LANG and self.LANG.font and self.LANG.font.FONT
 			if font then pcall(font.getWidth, font, "0") end
 			local all1 = self.F_DISP_USERNAME and self.LANGUAGES and self.LANGUAGES.all1

@@ -264,9 +264,14 @@ memory, as it grows.
 - The controller's white and black buttons are SDL's left and right
   shoulder buttons, so Balatro shows its "Lb"/"Rb" pips for them. On the
   console those two pips are redrawn as a white and a black button, and the
-  Start and Back pips as small slate buttons with a triangle pointing right
-  and left; all four are drawn in Balatro's pip style at 60% of a face
-  button's size, a little high in their cells.
+  Start and Back pips as slate buttons with a triangle pointing right and
+  left, all in Balatro's pip style. White and black are 60% of a face
+  button's size and a little high in their cells (at full size they sat in
+  the wrong place); Start and Back are full size, for clarity.
+- Description text (popups, shop, collection) is 1.4 times Balatro's size
+  on the console (from the first port): the font's DESCSCALE, which the
+  popups size themselves to. `B360_DESC_SCALE` sets it (0.5 to 2; 1 is
+  Balatro's size; the replay test uses 1).
 - Steadier cards (from the first port): Balatro pulls a moving card toward
   its target by (1 - e^(-50 dt)) x 35 x dt of the gap each frame; below about
   25 frames a second that passes 1 and the card overshoots and swings back
