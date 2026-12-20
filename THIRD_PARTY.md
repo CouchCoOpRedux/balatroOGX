@@ -26,6 +26,19 @@ The xSDK build also links code fetched at pinned revisions by
 | [LuaJIT 2.0](https://luajit.org) | Lua VM | MIT |
 | newlib, libgcc, libstdc++ (built by xsdk's toolchain script) | C and C++ runtime | newlib's licences; GPL-3.0 with the GCC Runtime Library Exception |
 
+The original Xbox build links [nxdk](https://github.com/XboxDev/nxdk)
+(tested with commit 848bc0e; none of it is in this repository). The release
+zip carries these licences in its `licenses` folder
+(`tools/ogx/package_release.sh` copies them from nxdk):
+
+| Component | Use | License |
+|---|---|---|
+| nxdk's libraries (hal, pbkit, winapi, xboxkrnl, nxdk, xboxrt), parts from OpenXDK and pbkit | kernel, GPU push buffers, runtime | MIT; xboxrt's parts from LLVM compiler-rt: MIT or NCSA |
+| [PDCLib](https://github.com/DevSolar/pdclib), nxdk's port | C library | CC0-1.0 |
+| [libc++](https://libcxx.llvm.org), nxdk's port | C++ library | Apache-2.0 WITH LLVM-exception |
+| [SDL2](https://www.libsdl.org), nxdk's port | controllers, sound output | zlib |
+| libusbohci (nxdk's USB host stack) | controllers | Apache-2.0 |
+
 ## Local modifications
 
 * `third_party/aor_math`: the files are as published; `math_entry.h`,
@@ -36,6 +49,11 @@ The xSDK build also links code fetched at pinned revisions by
   file with a small prelude in place of their headers, the kernels made
   static, shared constants defined once and the public functions named
   `b360_sin` and `b360_cos`. The arithmetic is unchanged.
+
+* `third_party/lua/src/lvm.c`: computed-goto dispatch and inline fast
+  paths for EQ, LT, LE, CALL and RETURN (original Xbox build; docs/OGX.md,
+  Speed). Marked with `Balatro OGX` comments; other compilers keep the
+  stock switch.
 
 * `third_party/lua/src/loadlib.c`: `getenv` is not called on the Xbox 360
   (`_XBOX`), which has no process environment. Marked with a `Balatro360`

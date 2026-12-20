@@ -1,21 +1,24 @@
 # Original Xbox port (Balatro OGX)
 
-Work in progress: the port is being rebuilt on top of Balatro360, in the
-stages below. What was recovered from the first version is in
-[ogx/recovered](../ogx/recovered/RECOVERY.md).
+Release 1.0.0. The port was rebuilt on top of Balatro360 in the stages
+below; what was recovered from the first version is in
+[ogx/recovered](../ogx/recovered/RECOVERY.md). For players, the release's
+`README.txt` (`tools/release/README_OGX.txt`) covers installing, playing and
+settings.
 
-1. Build tools and the replay harness (done)
-2. Boot on the console: the nxdk platform layer (done)
+1. Build tools and the replay harness
+2. Boot on the console: the nxdk platform layer
 3. Exact maths and number formatting, so seeds and scores match the PC
-   (number formatting, parsing and maths done; the rest of stage 3, the
-   faster fixed-point paths the first port had, comes with stage 7)
-4. NV2A renderer, basic (done: 45 minutes on the console without a fault)
-5. First start (from Balatro.exe) and audio (in testing, see
-   [First start](#first-start) and [Sound](#sound))
-6. Renderer: background, editions, flames, CRT (done)
-7. Speed (in progress, see [Speed](#speed))
-7. Speed: interpreter, native movement, memory
-8. Profiling and release
+4. NV2A renderer, basic
+5. First start (from Balatro.exe) and audio ([First start](#first-start),
+   [Sound](#sound))
+6. Renderer: background, editions, flames, CRT ([Renderer](#renderer))
+7. Speed, first part: edition pattern loops and the interpreter
+   ([Speed](#speed))
+
+Stages 1-7 are in 1.0.0, tested on a softmodded console with a full winning
+run (Black Deck, 38 minutes) without a fault. Next: the rest of stage 7
+(card movement in C++, the background coloured on the GPU), then profiling.
 
 ## Building
 
@@ -32,6 +35,13 @@ make -f Makefile.nxdk -j
 `bin/default.xbe`; `GAME=<prepared game folder>` also copies one into
 `bin/game` and makes an ISO for xemu. `GFX=null` builds without a
 renderer (the default is `GFX=nv2a`).
+
+A release: set `tools/release/VERSION_OGX`, commit, and run
+`tools/ogx/package_release.sh`. It does a clean build (nxdk's libraries
+too), checks the XBE names the commit, and makes in `out/release` the
+player zip (`default.xbe`, `README.txt` from `tools/release/README_OGX.txt`,
+`LICENSE.txt`, `THIRD_PARTY.txt` and a `licenses` folder), the source zip
+(`git archive`) and `SHA256SUMS.txt`.
 
 Differences from the 360 build:
 
@@ -318,6 +328,14 @@ redone here:
     the interpreter loop) and 17% fewer mispredicted indirect jumps. The
     first port measured 10.6% and 20% per frame in play, and 7-13% faster
     frames on the console.
+
+On the console (release 1.0.0, a full Black Deck run against earlier runs
+with similar boards): rounds run at 15-17 frames a second as before. With
+edition jokers on screen, drawing takes 33-41 ms a frame instead of 40-55;
+each edition's loop took 100-200 ms to make, once. Lua's own time in a round
+("update") is 31-35 ms instead of 34-37, a smaller gain than the first
+port's: most of each frame is still Balatro's Lua (its update, and most of
+its draw).
 
 Not redone yet: the first port's native card movement (l_move.cpp: Moveable
 move/align/glue/juice and prep_draw in C++, about a third of a busy

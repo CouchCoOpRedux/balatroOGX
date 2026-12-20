@@ -1,9 +1,26 @@
-> **Balatro OGX** — this fork is porting Balatro360 to the original Xbox
-> (nxdk). It's a work in progress: a working test build exists, and its
-> source is being rebuilt on top of Balatro360 (see
-> [ogx/recovered/RECOVERY.md](ogx/recovered/RECOVERY.md)). Everything below
-> is Balatro360's own README. Like Balatro360, it needs your own copy of
-> Balatro; no part of the game is included.
+# Balatro OGX
+
+Play [Balatro](https://www.playbalatro.com/) on the original Xbox.
+
+Balatro OGX is an unofficial, fan-made port, built on Balatro360 (below).
+It runs Balatro's own game code, so scoring, jokers and seeds work exactly
+as on the PC. **The game isn't included:** you need your own copy of
+Balatro for PC.
+
+* **Download:** the latest `BalatroOGX-*.zip` from
+  [Releases](https://github.com/CouchCoOpRedux/balatroOGX/releases). Its
+  `README.txt` covers installing (copy `default.xbe` and your `Balatro.exe`
+  into a folder on the Xbox and start it), playing and settings.
+* **You need:** an original Xbox that runs homebrew, Balatro for PC
+  (`Balatro.exe` from Steam, or `Balatro.love` from the Mac version), and
+  about 250 MB on the Xbox's hard drive.
+* **How it works, building it, and testing it:**
+  [docs/OGX.md](docs/OGX.md).
+* **Speed:** about 15 frames a second in a round, faster in menus. Making
+  it faster is the next step.
+
+Balatro OGX isn't affiliated with or endorsed by LocalThunk, Playstack or
+Microsoft. Everything below is Balatro360's own README.
 
 # Balatro360
 
