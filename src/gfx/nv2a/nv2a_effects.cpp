@@ -262,6 +262,35 @@ void pattern(Pattern p, const float args[4], float time, int w, int h, uint32_t*
     }
 }
 
+void patternLoopFrame(Pattern p, int i, int n, int w, int h, uint32_t* out, uint32_t* scratch) {
+    // Held still: the clock (args[1]) and time, at values in a typical run.
+    const float kTime = 120.0f;
+    float s = (float)i / (float)n * kLoopRange;
+    float a[4] = {s, kTime, 0, 0}, b[4] = {s - kLoopRange, kTime, 0, 0};
+    pattern(p, a, kTime, w, h, out);
+    if (p == DEBUFF) return;  // doesn't move
+    pattern(p, b, kTime, w, h, scratch);
+    // out = (1 - k) x P(s) + k x P(s - range), k = s / range: a frame n
+    // would be P(range - range) = P(0) = frame 0, so the loop wraps without
+    // a jump.
+    unsigned k = (unsigned)((float)i / (float)n * 256.0f + 0.5f);
+    for (int j = 0; j < w * h; ++j) {
+        uint32_t x = out[j], y = scratch[j], r = 0;
+        for (int c = 0; c < 32; c += 8) {
+            unsigned xa = (x >> c) & 255, ya = (y >> c) & 255;
+            r |= (uint32_t)((xa * (256 - k) + ya * k + 128) >> 8) << c;
+        }
+        out[j] = r;
+    }
+}
+
+int loopFrame(float s, int n) {
+    float f = fmodf(s, kLoopRange);
+    if (f < 0) f += kLoopRange;
+    int i = (int)(f / kLoopRange * (float)n + 0.5f);
+    return i >= n ? 0 : i;
+}
+
 // ------------------------------------------------------------------ flames
 void flame(const uint8_t* noise, int nw, int nh, float noiseMax, float amount, const float c1[4], const float c2[4],
            int w, int h, uint32_t* out) {

@@ -12,8 +12,8 @@ stages below. What was recovered from the first version is in
 4. NV2A renderer, basic (done: 45 minutes on the console without a fault)
 5. First start (from Balatro.exe) and audio (in testing, see
    [First start](#first-start) and [Sound](#sound))
-6. Renderer: background, editions, flames, CRT (in testing, see
-   [Renderer](#renderer))
+6. Renderer: background, editions, flames, CRT (done)
+7. Speed (in progress, see [Speed](#speed))
 7. Speed: interpreter, native movement, memory
 8. Profiling and release
 
@@ -207,7 +207,7 @@ small textures, 256-entry colour ramps and mesh coordinates.
 | `splash` | the same field and mesh with the splash's swirl, smoke ramp and flash |
 | `CRT` | the bulge and dark edge on a mesh (dense at the edges); the tone curve (contrast, scanlines, noise and bloom at their average) as scale and bias in the combiners. The scanlines themselves and the bloom's glow are left out |
 | `flame` | each flame coloured on the CPU from its `flame.bin` noise frame into a 60x60 texture |
-| `polychrome` | the card's lightness with a rainbow from a pattern (made on the CPU once a frame, 24x32) |
+| `polychrome` | the card's lightness with a rainbow from a pattern (a loop made once, see below) |
 | `holo`, `foil` | the card plus a pattern laid over it in its own coordinates |
 | `voucher`, `booster`, `negative_shine` | the shine pattern over the card |
 | `negative` | lightness turned over and hue reflected, as one matrix (a reflection about the grey axis) applied to 1 − colour in the combiners, plus the shader's grey |
@@ -218,8 +218,18 @@ small textures, 256-entry colour ramps and mesh coordinates.
 | `dissolve` (every card shader shares it) | shadows black at 30%; burning cards fade out instead of burning |
 | the rest (`skew`, ...) | as without a shader |
 
-The patterns use the first card's settings each frame (Balatro varies them a
-little per card by rotation). Each shader's stand-in is logged once
+The edition patterns are loops made once (`patternLoopFrame`), as in the
+first port: Balatro sends each card's edition shader a value s (its
+rotation, wobble and tilt plus time / 28) and the time, and the patterns
+move mostly with s. Each edition's loop is 32 frames of 24x32 along s, over
+2 pi / 2.612 (one turn of polychrome and holo), with the time held still;
+frame i is blended with the pattern a loop earlier so it wraps without a
+seam. A card draws the frame of its own s, so the colours still shift as it
+turns. The loop is made a frame at a time, one per frame the edition is
+drawn (until then cards use the nearest frame there is): 136 KB per
+edition, made once. Before, every edition's pattern was worked out on the
+CPU every frame, which on the console put 15–25 ms on each frame with
+edition cards on screen. Each shader's stand-in is logged once
 (`[nv2a] shader polychrome: drawn as polychrome`). Without the `ogx\` files
 the background and splash are a plain colour and the flames aren't drawn,
 as in stage 4.
@@ -279,6 +289,39 @@ memory, as it grows.
   nothing at 30 frames a second and up. Only where cards are drawn changes,
   never the game state. `B360_STEADY_CARDS = false` turns it off (the
   replay test does, so its layout checksums stay comparable).
+
+## Speed
+
+Stage 7. What the first port did (ogx/recovered/RECOVERY.md) and what's
+redone here:
+
+- Edition patterns made once as loops instead of every frame (Renderer,
+  above).
+- The Lua interpreter (`third_party/lua/src/lvm.c`, marked "Balatro OGX"):
+  - computed-goto dispatch: each instruction ends by fetching the next and
+    jumping through a table of labels, so each opcode has its own indirect
+    jump for the branch predictor. The table's last entry is the hook
+    handler, picked branch-free while line or count hooks are set; the
+    table pointer goes through an empty asm so clang keeps the table, and
+    GCC gets `no-gcse`/`no-crossjumping` so it keeps each handler's own
+    jump. `runtime_check` (SETLIST) moves on to the next instruction instead
+    of `break`. Compilers without labels as values (and `-DB360_LUA_SWITCH`)
+    keep the switch.
+  - inline fast paths: EQ for anything but two different tables or
+    userdata (which may have `__eq`), LT and LE for two numbers, CALL's
+    setup for Lua functions without varargs and for C functions (when
+    there's room for the call and no call hook; otherwise luaD_precall), and
+    RETURN's luaD_poscall when there's no return hook. Each does what the
+    function it stands in for does, in the same order.
+  - Checked: both replays are identical. In valgrind over the replay's
+    first 1000 frames (loading included), 6.9% fewer instructions (9.5% in
+    the interpreter loop) and 17% fewer mispredicted indirect jumps. The
+    first port measured 10.6% and 20% per frame in play, and 7-13% faster
+    frames on the console.
+
+Not redone yet: the first port's native card movement (l_move.cpp: Moveable
+move/align/glue/juice and prep_draw in C++, about a third of a busy
+screen's Lua work) and its GPU-coloured background.
 
 ## Testing without a console
 

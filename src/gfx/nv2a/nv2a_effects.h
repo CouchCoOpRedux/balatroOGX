@@ -53,6 +53,16 @@ enum Pattern { POLYCHROME, HOLO, FOIL, SHINE, DEBUFF, PATTERN_COUNT };
 // expand them back).
 void pattern(Pattern p, const float args[4], float time, int w, int h, uint32_t* out);
 
+// Edition patterns as a loop (made once, then only looked up): Balatro sends
+// each card's edition shader a value s (its rotation, wobble and tilt plus
+// time / 28) and the time; the patterns move mostly with s. Frame i of n is
+// the pattern at s = i/n x kLoopRange with the time held still, blended with
+// the one a range earlier so the loop has no seam; a card shows the frame of
+// its own s (loopFrame).
+const float kLoopRange = 2.4052f;  // 2 pi / 2.612: one turn of polychrome and holo
+void patternLoopFrame(Pattern p, int i, int n, int w, int h, uint32_t* out, uint32_t* scratch);
+int loopFrame(float s, int n);
+
 // ------------------------------------------------------------------ flames
 // flame.fs for one flame, w x h, from the prepared noise frame (60x60, 0-255
 // over 0 to noiseMax).

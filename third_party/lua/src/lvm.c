@@ -342,7 +342,33 @@ static void Arith (lua_State *L, StkId ra, const TValue *rb,
 ** some macros for common tasks in `luaV_execute'
 */
 
+/*
+** Balatro OGX: computed-goto dispatch (the original Xbox port's interpreter
+** work, docs/OGX.md). Each instruction ends by fetching the next and jumping
+** through a table of labels, so every opcode has its own indirect jump for
+** the branch predictor instead of one shared switch. The table's last entry
+** is the hook handler, picked branch-free while line or count hooks are set.
+** Needs the GNU labels-as-values extension (GCC, clang); elsewhere it is the
+** stock switch. B360_LUA_SWITCH=1 forces the switch (for comparisons).
+*/
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(B360_LUA_SWITCH)
+#define B360_CGOTO 1
+#else
+#define B360_CGOTO 0
+#endif
+
+#if B360_CGOTO
+#define vmcase(op)	L_##op:
+#define vmfetch()	{ i = *pc++; ra = RA(i); \
+	goto *disp[(L->hookmask & (LUA_MASKLINE | LUA_MASKCOUNT)) ? NUM_OPCODES : GET_OPCODE(i)]; }
+#define vmbreak	vmfetch()
+/* no enclosing switch to break out of: on to the next instruction */
+#define runtime_check(L, c)	{ if (!(c)) vmbreak; }
+#else
+#define vmcase(op)	case op:
+#define vmbreak	continue
 #define runtime_check(L, c)	{ if (!(c)) break; }
+#endif
 
 #define RA(i)	(base+GETARG_A(i))
 /* to be used after possible stack reallocation */
@@ -374,21 +400,61 @@ static void Arith (lua_State *L, StkId ra, const TValue *rb,
 
 
 
+/* GCC: keep each handler's own fetch-and-jump (no merging them back into
+** one shared jump). */
+#if B360_CGOTO && defined(__GNUC__) && !defined(__clang__)
+#pragma GCC optimize ("no-gcse", "no-crossjumping")
+#endif
+
 void luaV_execute (lua_State *L, int nexeccalls) {
   LClosure *cl;
   StkId base;
   TValue *k;
   const Instruction *pc;
+  Instruction i;
+  StkId ra;
+#if B360_CGOTO
+  static const void *const b360_disptab[NUM_OPCODES + 1] = {
+    &&L_OP_MOVE, &&L_OP_LOADK, &&L_OP_LOADBOOL, &&L_OP_LOADNIL,
+    &&L_OP_GETUPVAL, &&L_OP_GETGLOBAL, &&L_OP_GETTABLE, &&L_OP_SETGLOBAL,
+    &&L_OP_SETUPVAL, &&L_OP_SETTABLE, &&L_OP_NEWTABLE, &&L_OP_SELF,
+    &&L_OP_ADD, &&L_OP_SUB, &&L_OP_MUL, &&L_OP_DIV,
+    &&L_OP_MOD, &&L_OP_POW, &&L_OP_UNM, &&L_OP_NOT,
+    &&L_OP_LEN, &&L_OP_CONCAT, &&L_OP_JMP, &&L_OP_EQ,
+    &&L_OP_LT, &&L_OP_LE, &&L_OP_TEST, &&L_OP_TESTSET,
+    &&L_OP_CALL, &&L_OP_TAILCALL, &&L_OP_RETURN, &&L_OP_FORLOOP,
+    &&L_OP_FORPREP, &&L_OP_TFORLOOP, &&L_OP_SETLIST, &&L_OP_CLOSE,
+    &&L_OP_CLOSURE, &&L_OP_VARARG,
+    &&L_HOOK  /* NUM_OPCODES: line or count hooks are set */
+  };
+  const void *const *disp = b360_disptab;
+#endif
  reentry:  /* entry point */
   lua_assert(isLua(L->ci));
   pc = L->savedpc;
   cl = &clvalue(L->ci->func)->l;
   base = L->base;
   k = cl->p->k;
+#if B360_CGOTO
+  /* keep clang from turning the table back into a switch */
+  __asm__("" : "+r"(disp));
+  vmfetch();
+ L_HOOK:
+  if (--L->hookcount == 0 || L->hookmask & LUA_MASKLINE) {
+    traceexec(L, pc);
+    if (L->status == LUA_YIELD) {  /* did hook yield? */
+      L->savedpc = pc - 1;
+      return;
+    }
+    base = L->base;
+  }
+  ra = RA(i);
+  goto *disp[GET_OPCODE(i)];
+  {
+#else
   /* main loop of interpreter */
   for (;;) {
-    const Instruction i = *pc++;
-    StkId ra;
+    i = *pc++;
     if ((L->hookmask & (LUA_MASKLINE | LUA_MASKCOUNT)) &&
         (--L->hookcount == 0 || L->hookmask & LUA_MASKLINE)) {
       traceexec(L, pc);
@@ -404,98 +470,99 @@ void luaV_execute (lua_State *L, int nexeccalls) {
     lua_assert(base <= L->top && L->top <= L->stack + L->stacksize);
     lua_assert(L->top == L->ci->top || luaG_checkopenop(i));
     switch (GET_OPCODE(i)) {
-      case OP_MOVE: {
+#endif
+      vmcase(OP_MOVE) {
         setobjs2s(L, ra, RB(i));
-        continue;
+        vmbreak;
       }
-      case OP_LOADK: {
+      vmcase(OP_LOADK) {
         setobj2s(L, ra, KBx(i));
-        continue;
+        vmbreak;
       }
-      case OP_LOADBOOL: {
+      vmcase(OP_LOADBOOL) {
         setbvalue(ra, GETARG_B(i));
         if (GETARG_C(i)) pc++;  /* skip next instruction (if C) */
-        continue;
+        vmbreak;
       }
-      case OP_LOADNIL: {
+      vmcase(OP_LOADNIL) {
         TValue *rb = RB(i);
         do {
           setnilvalue(rb--);
         } while (rb >= ra);
-        continue;
+        vmbreak;
       }
-      case OP_GETUPVAL: {
+      vmcase(OP_GETUPVAL) {
         int b = GETARG_B(i);
         setobj2s(L, ra, cl->upvals[b]->v);
-        continue;
+        vmbreak;
       }
-      case OP_GETGLOBAL: {
+      vmcase(OP_GETGLOBAL) {
         TValue g;
         TValue *rb = KBx(i);
         sethvalue(L, &g, cl->env);
         lua_assert(ttisstring(rb));
         Protect(luaV_gettable(L, &g, rb, ra));
-        continue;
+        vmbreak;
       }
-      case OP_GETTABLE: {
+      vmcase(OP_GETTABLE) {
         Protect(luaV_gettable(L, RB(i), RKC(i), ra));
-        continue;
+        vmbreak;
       }
-      case OP_SETGLOBAL: {
+      vmcase(OP_SETGLOBAL) {
         TValue g;
         sethvalue(L, &g, cl->env);
         lua_assert(ttisstring(KBx(i)));
         Protect(luaV_settable(L, &g, KBx(i), ra));
-        continue;
+        vmbreak;
       }
-      case OP_SETUPVAL: {
+      vmcase(OP_SETUPVAL) {
         UpVal *uv = cl->upvals[GETARG_B(i)];
         setobj(L, uv->v, ra);
         luaC_barrier(L, uv, ra);
-        continue;
+        vmbreak;
       }
-      case OP_SETTABLE: {
+      vmcase(OP_SETTABLE) {
         Protect(luaV_settable(L, ra, RKB(i), RKC(i)));
-        continue;
+        vmbreak;
       }
-      case OP_NEWTABLE: {
+      vmcase(OP_NEWTABLE) {
         int b = GETARG_B(i);
         int c = GETARG_C(i);
         sethvalue(L, ra, luaH_new(L, luaO_fb2int(b), luaO_fb2int(c)));
         Protect(luaC_checkGC(L));
-        continue;
+        vmbreak;
       }
-      case OP_SELF: {
+      vmcase(OP_SELF) {
         StkId rb = RB(i);
         setobjs2s(L, ra+1, rb);
         Protect(luaV_gettable(L, rb, RKC(i), ra));
-        continue;
+        vmbreak;
       }
-      case OP_ADD: {
+      vmcase(OP_ADD) {
         arith_op(luai_numadd, TM_ADD);
-        continue;
+        vmbreak;
       }
-      case OP_SUB: {
+      vmcase(OP_SUB) {
         arith_op(luai_numsub, TM_SUB);
-        continue;
+        vmbreak;
       }
-      case OP_MUL: {
+      vmcase(OP_MUL) {
         arith_op(luai_nummul, TM_MUL);
-        continue;
+        vmbreak;
       }
-      case OP_DIV: {
+      vmcase(OP_DIV) {
         arith_op(luai_numdiv, TM_DIV);
-        continue;
+        vmbreak;
       }
-      case OP_MOD: {
+      vmcase(OP_MOD) {
         arith_op(luai_nummod, TM_MOD);
-        continue;
+        vmbreak;
       }
-      case OP_POW: {
+      vmcase(OP_POW) {
         arith_op(luai_numpow, TM_POW);
-        continue;
+        vmbreak;
       }
-      case OP_UNM: {
+      vmcase(OP_UNM) {
         TValue *rb = RB(i);
         if (ttisnumber(rb)) {
           lua_Number nb = nvalue(rb);
@@ -504,14 +571,14 @@ void luaV_execute (lua_State *L, int nexeccalls) {
         else {
           Protect(Arith(L, ra, rb, rb, TM_UNM));
         }
-        continue;
+        vmbreak;
       }
-      case OP_NOT: {
+      vmcase(OP_NOT) {
         int res = l_isfalse(RB(i));  /* next assignment may change this value */
         setbvalue(ra, res);
-        continue;
+        vmbreak;
       }
-      case OP_LEN: {
+      vmcase(OP_LEN) {
         const TValue *rb = RB(i);
         switch (ttype(rb)) {
           case LUA_TTABLE: {
@@ -529,65 +596,135 @@ void luaV_execute (lua_State *L, int nexeccalls) {
             )
           }
         }
-        continue;
+        vmbreak;
       }
-      case OP_CONCAT: {
+      vmcase(OP_CONCAT) {
         int b = GETARG_B(i);
         int c = GETARG_C(i);
         Protect(luaV_concat(L, c-b+1, c); luaC_checkGC(L));
         setobjs2s(L, RA(i), base+b);
-        continue;
+        vmbreak;
       }
-      case OP_JMP: {
+      vmcase(OP_JMP) {
         dojump(L, pc, GETARG_sBx(i));
-        continue;
+        vmbreak;
       }
-      case OP_EQ: {
+      vmcase(OP_EQ) {
+        /* Balatro OGX: compared here as luaV_equalval does, calling it only
+        ** for two different tables or userdata (which may have __eq). */
         TValue *rb = RKB(i);
         TValue *rc = RKC(i);
-        Protect(
-          if (equalobj(L, rb, rc) == GETARG_A(i))
-            dojump(L, pc, GETARG_sBx(*pc));
-        )
+        int res;
+        if (ttype(rb) != ttype(rc)) res = 0;
+        else {
+          switch (ttype(rb)) {
+            case LUA_TNIL: res = 1; break;
+            case LUA_TNUMBER: res = luai_numeq(nvalue(rb), nvalue(rc)); break;
+            case LUA_TBOOLEAN: res = bvalue(rb) == bvalue(rc); break;
+            case LUA_TLIGHTUSERDATA: res = pvalue(rb) == pvalue(rc); break;
+            case LUA_TTABLE:
+            case LUA_TUSERDATA:
+              if (gcvalue(rb) == gcvalue(rc)) res = 1;
+              else { Protect(res = luaV_equalval(L, rb, rc)); }
+              break;
+            default: res = gcvalue(rb) == gcvalue(rc); break;
+          }
+        }
+        if (res == GETARG_A(i))
+          dojump(L, pc, GETARG_sBx(*pc));
         pc++;
-        continue;
+        vmbreak;
       }
-      case OP_LT: {
-        Protect(
-          if (luaV_lessthan(L, RKB(i), RKC(i)) == GETARG_A(i))
-            dojump(L, pc, GETARG_sBx(*pc));
-        )
+      vmcase(OP_LT) {
+        /* Balatro OGX: two numbers compared here */
+        TValue *rb = RKB(i);
+        TValue *rc = RKC(i);
+        int res;
+        if (ttisnumber(rb) && ttisnumber(rc)) res = luai_numlt(nvalue(rb), nvalue(rc));
+        else { Protect(res = luaV_lessthan(L, rb, rc)); }
+        if (res == GETARG_A(i))
+          dojump(L, pc, GETARG_sBx(*pc));
         pc++;
-        continue;
+        vmbreak;
       }
-      case OP_LE: {
-        Protect(
-          if (lessequal(L, RKB(i), RKC(i)) == GETARG_A(i))
-            dojump(L, pc, GETARG_sBx(*pc));
-        )
+      vmcase(OP_LE) {
+        TValue *rb = RKB(i);
+        TValue *rc = RKC(i);
+        int res;
+        if (ttisnumber(rb) && ttisnumber(rc)) res = luai_numle(nvalue(rb), nvalue(rc));
+        else { Protect(res = lessequal(L, rb, rc)); }
+        if (res == GETARG_A(i))
+          dojump(L, pc, GETARG_sBx(*pc));
         pc++;
-        continue;
+        vmbreak;
       }
-      case OP_TEST: {
+      vmcase(OP_TEST) {
         if (l_isfalse(ra) != GETARG_C(i))
           dojump(L, pc, GETARG_sBx(*pc));
         pc++;
-        continue;
+        vmbreak;
       }
-      case OP_TESTSET: {
+      vmcase(OP_TESTSET) {
         TValue *rb = RB(i);
         if (l_isfalse(rb) != GETARG_C(i)) {
           setobjs2s(L, ra, rb);
           dojump(L, pc, GETARG_sBx(*pc));
         }
         pc++;
-        continue;
+        vmbreak;
       }
-      case OP_CALL: {
+      vmcase(OP_CALL) {
         int b = GETARG_B(i);
         int nresults = GETARG_C(i) - 1;
         if (b != 0) L->top = ra+b;  /* else previous instruction set top */
         L->savedpc = pc;
+        /* Balatro OGX: luaD_precall's common cases done here: a function
+        ** value, room for another CallInfo and on the stack, no call hook;
+        ** for Lua functions also no varargs. The same steps in the same
+        ** order; anything else goes through luaD_precall. */
+        if (ttisfunction(ra) && L->ci != L->end_ci && !(L->hookmask & LUA_MASKCALL)) {
+          Closure *ncl = clvalue(ra);
+          if (!ncl->c.isC) {
+            Proto *p = ncl->l.p;
+            if (!p->is_vararg &&
+                (char *)L->stack_last - (char *)L->top > p->maxstacksize*(int)sizeof(TValue)) {
+              CallInfo *ci;
+              StkId st, nbase = ra + 1;
+              L->ci->savedpc = pc;
+              if (L->top > nbase + p->numparams)
+                L->top = nbase + p->numparams;
+              ci = ++L->ci;
+              ci->func = ra;
+              L->base = ci->base = nbase;
+              ci->top = nbase + p->maxstacksize;
+              L->savedpc = p->code;
+              ci->tailcalls = 0;
+              ci->nresults = nresults;
+              for (st = L->top; st < ci->top; st++)
+                setnilvalue(st);
+              L->top = ci->top;
+              nexeccalls++;
+              goto reentry;  /* restart luaV_execute over new Lua function */
+            }
+          }
+          else if ((char *)L->stack_last - (char *)L->top > LUA_MINSTACK*(int)sizeof(TValue)) {
+            CallInfo *ci;
+            int n;
+            L->ci->savedpc = pc;
+            ci = ++L->ci;
+            ci->func = ra;
+            L->base = ci->base = ra + 1;
+            ci->top = L->top + LUA_MINSTACK;
+            ci->nresults = nresults;
+            n = (*ncl->c.f)(L);  /* do the actual call */
+            if (n < 0)  /* yielding */
+              return;
+            luaD_poscall(L, L->top - n);
+            if (nresults >= 0) L->top = L->ci->top;
+            base = L->base;
+            vmbreak;
+          }
+        }
         switch (luaD_precall(L, ra, nresults)) {
           case PCRLUA: {
             nexeccalls++;
@@ -597,14 +734,14 @@ void luaV_execute (lua_State *L, int nexeccalls) {
             /* it was a C function (`precall' called it); adjust results */
             if (nresults >= 0) L->top = L->ci->top;
             base = L->base;
-            continue;
+            vmbreak;
           }
           default: {
             return;  /* yield */
           }
         }
       }
-      case OP_TAILCALL: {
+      vmcase(OP_TAILCALL) {
         int b = GETARG_B(i);
         if (b != 0) L->top = ra+b;  /* else previous instruction set top */
         L->savedpc = pc;
@@ -629,19 +766,34 @@ void luaV_execute (lua_State *L, int nexeccalls) {
           }
           case PCRC: {  /* it was a C function (`precall' called it) */
             base = L->base;
-            continue;
+            vmbreak;
           }
           default: {
             return;  /* yield */
           }
         }
       }
-      case OP_RETURN: {
+      vmcase(OP_RETURN) {
         int b = GETARG_B(i);
         if (b != 0) L->top = ra+b-1;
         if (L->openupval) luaF_close(L, base);
         L->savedpc = pc;
-        b = luaD_poscall(L, ra);
+        /* Balatro OGX: luaD_poscall done here when there's no return hook */
+        if (!(L->hookmask & LUA_MASKRET)) {
+          CallInfo *ci = L->ci--;
+          StkId res = ci->func, first = ra;
+          int wanted = ci->nresults, j;
+          L->base = (ci - 1)->base;  /* restore base */
+          L->savedpc = (ci - 1)->savedpc;  /* restore savedpc */
+          for (j = wanted; j != 0 && first < L->top; j--)
+            setobjs2s(L, res++, first++);
+          while (j-- > 0)
+            setnilvalue(res++);
+          L->top = res;
+          b = (wanted - LUA_MULTRET);  /* 0 iff wanted == LUA_MULTRET */
+        }
+        else
+          b = luaD_poscall(L, ra);
         if (--nexeccalls == 0)  /* was previous function running `here'? */
           return;  /* no: return */
         else {  /* yes: continue its execution */
@@ -651,7 +803,7 @@ void luaV_execute (lua_State *L, int nexeccalls) {
           goto reentry;
         }
       }
-      case OP_FORLOOP: {
+      vmcase(OP_FORLOOP) {
         lua_Number step = nvalue(ra+2);
         lua_Number idx = luai_numadd(nvalue(ra), step); /* increment index */
         lua_Number limit = nvalue(ra+1);
@@ -661,9 +813,9 @@ void luaV_execute (lua_State *L, int nexeccalls) {
           setnvalue(ra, idx);  /* update internal index... */
           setnvalue(ra+3, idx);  /* ...and external index */
         }
-        continue;
+        vmbreak;
       }
-      case OP_FORPREP: {
+      vmcase(OP_FORPREP) {
         const TValue *init = ra;
         const TValue *plimit = ra+1;
         const TValue *pstep = ra+2;
@@ -676,9 +828,9 @@ void luaV_execute (lua_State *L, int nexeccalls) {
           luaG_runerror(L, LUA_QL("for") " step must be a number");
         setnvalue(ra, luai_numsub(nvalue(ra), nvalue(pstep)));
         dojump(L, pc, GETARG_sBx(i));
-        continue;
+        vmbreak;
       }
-      case OP_TFORLOOP: {
+      vmcase(OP_TFORLOOP) {
         StkId cb = ra + 3;  /* call base */
         setobjs2s(L, cb+2, ra+2);
         setobjs2s(L, cb+1, ra+1);
@@ -692,9 +844,9 @@ void luaV_execute (lua_State *L, int nexeccalls) {
           dojump(L, pc, GETARG_sBx(*pc));  /* jump back */
         }
         pc++;
-        continue;
+        vmbreak;
       }
-      case OP_SETLIST: {
+      vmcase(OP_SETLIST) {
         int n = GETARG_B(i);
         int c = GETARG_C(i);
         int last;
@@ -714,13 +866,13 @@ void luaV_execute (lua_State *L, int nexeccalls) {
           setobj2t(L, luaH_setnum(L, h, last--), val);
           luaC_barriert(L, h, val);
         }
-        continue;
+        vmbreak;
       }
-      case OP_CLOSE: {
+      vmcase(OP_CLOSE) {
         luaF_close(L, ra);
-        continue;
+        vmbreak;
       }
-      case OP_CLOSURE: {
+      vmcase(OP_CLOSURE) {
         Proto *p;
         Closure *ncl;
         int nup, j;
@@ -738,9 +890,9 @@ void luaV_execute (lua_State *L, int nexeccalls) {
         }
         setclvalue(L, ra, ncl);
         Protect(luaC_checkGC(L));
-        continue;
+        vmbreak;
       }
-      case OP_VARARG: {
+      vmcase(OP_VARARG) {
         int b = GETARG_B(i) - 1;
         int j;
         CallInfo *ci = L->ci;
@@ -759,9 +911,12 @@ void luaV_execute (lua_State *L, int nexeccalls) {
             setnilvalue(ra + j);
           }
         }
-        continue;
+        vmbreak;
       }
+#if B360_CGOTO
+  }
+#else
     }
   }
+#endif
 }
-

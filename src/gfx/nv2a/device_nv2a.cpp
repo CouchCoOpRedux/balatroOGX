@@ -59,6 +59,7 @@ const int kDwordsPerVertex2 = 10;  // ... | u1 v1
 const int kFieldSize = 212;  // ogx/bgfield2.bin's frames
 const u32 kFlameSize = 60;   // ogx/flame.bin's frames
 const int kPatternW = 24, kPatternH = 32;  // edition patterns (a card's shape)
+const int kLoopFrames = 32;                // frames in each edition's loop
 
 // Register combiner inputs (NV2A encoding): source, | kAlpha for its alpha,
 // | a mapping.
@@ -393,7 +394,6 @@ public:
           fieldMax(0), fieldHalf(0), fieldFps(0), fieldLoop(0), flameFps(0), flameMax(0) {
         for (uint32_t i = 0; i < kExtraBuffers; ++i) extraUsed[i] = false;
         lastFieldFrame[0] = lastFieldFrame[1] = -1;
-        for (int i = 0; i < nv2afx::PATTERN_COUNT; ++i) patternKey[i] = 0;
     }
 
     virtual bool init(int width, int height) {
@@ -782,8 +782,16 @@ private:
     int lastFieldFrame[2];
     std::map<int, std::vector<u8> > lastNoise;  // likewise for each flame (by id)
     std::map<int, int> lastNoiseFrame;
-    // One pattern per edition and frame.
-    u64 patternKey[nv2afx::PATTERN_COUNT];
+    // Each edition's pattern loop (loopPattern).
+    struct LoopPattern {
+        NvTexture* tex;
+        int frames, made, w, h;
+        u32 builtIn;
+        bool failed;
+        double buildSeconds;
+        LoopPattern() : tex(NULL), frames(0), made(0), w(0), h(0), builtIn(0xFFFFFFFFu), failed(false), buildSeconds(0) {}
+    };
+    LoopPattern loops[nv2afx::PATTERN_COUNT];
 
     // Texture memory in the log: each new peak 2 MB past the last one logged.
     void noteTexture(size_t bytes, int tw, int th) {
@@ -1471,24 +1479,18 @@ private:
         case NvShader::DEBUFF: pat = nv2afx::DEBUFF; arg = "debuff"; break;
         default: pat = nv2afx::SHINE; arg = s->name.c_str(); break;
         }
-        float args[4];
-        for (int i = 0; i < 4; ++i) args[i] = s->get(arg, i, 0.0f);
-        float time = s->get("time", 0, 0.0f);
-        u64 key = mixKey(mixKey(0xED17ull + (u64)pat * 977, (float)frameNo), (float)(size_t)s);
-        bool fresh;
-        // The debuff cross is a thin line: twice the resolution (it doesn't
-        // move, so it's made once a frame like the rest, at little cost).
-        int pw = pat == nv2afx::DEBUFF ? kPatternW * 2 : kPatternW, ph = pat == nv2afx::DEBUFF ? kPatternH * 2 : kPatternH;
-        NvTexture* p = dynTexture(pw, ph, key, fresh);
-        if (!p) {
+        // The pattern's loop (made over the first frames it's drawn in), at
+        // this card's own value.
+        LoopPattern& lp = loopPattern(pat);
+        if (!lp.tex || lp.made == 0) {
             drawPlain(verts, count, t, bm, 0xFFFFFFFFu, COMB_MODULATE, fade);
             return;
         }
-        if (fresh) {
-            pixels.resize((size_t)pw * ph);
-            nv2afx::pattern(pat, args, time, pw, ph, &pixels[0]);
-            fillTexture(p, &pixels[0]);
-        }
+        int frame = nv2afx::loopFrame(s->get(arg, 0, 0.0f), lp.frames);
+        if (frame >= lp.made) frame = lp.made - 1;
+        NvTexture* p = lp.tex;
+        int pw = lp.w, ph = lp.h;
+        float rowOffset = (float)(frame * (ph + 2) + 1);
         Local l = localOf(s);
         mesh.resize(count);
         for (int i = 0; i < count; ++i) {
@@ -1499,7 +1501,7 @@ private:
             m.u = q.u * t->width;
             m.v = q.v * t->height;
             m.u1 = (q.u * l.sx - l.ox) * pw;
-            m.v1 = (q.v * l.sy - l.oy) * ph;
+            m.v1 = (q.v * l.sy - l.oy) * ph + rowOffset;
         }
         setStages(2);
         setLayout(kDwordsPerVertex2);
@@ -1554,6 +1556,48 @@ private:
             v[i].y = r * sinf(angle) * diag + 0.5f * sh;
         }
         drawPlain(&v[0], count, t, bm, 0xFFFFFFFFu, COMB_MODULATE, fade);
+    }
+
+    // An edition's pattern loop: nv2afx::patternLoopFrame's frames stacked in
+    // one texture, each with a copy of its first and last rows around it
+    // (so filtering at a card's top and bottom edges doesn't reach the next
+    // frame). Made a frame at a time, one each frame the edition is drawn;
+    // until it's done the cards use the nearest frame there is.
+    LoopPattern& loopPattern(nv2afx::Pattern pat) {
+        LoopPattern& lp = loops[pat];
+        if (!lp.tex && !lp.failed) {
+            lp.frames = pat == nv2afx::DEBUFF ? 1 : kLoopFrames;
+            lp.w = pat == nv2afx::DEBUFF ? kPatternW * 2 : kPatternW;  // the cross is a thin line
+            lp.h = pat == nv2afx::DEBUFF ? kPatternH * 2 : kPatternH;
+            makingEffect = true;
+            lp.tex = (NvTexture*)createTexture(lp.w, lp.frames * (lp.h + 2), NULL, false);
+            makingEffect = false;
+            if (!lp.tex) {
+                lp.failed = true;
+                plat::log("[nv2a] no memory for an edition pattern loop: drawn without it");
+                return lp;
+            }
+            lp.tex->format = NV097_SET_TEXTURE_FORMAT_COLOR_LU_IMAGE_A8R8G8B8;
+            lp.tex->minFilter = lp.tex->magFilter = FILTER_LINEAR;
+        }
+        if (lp.tex && lp.made < lp.frames && lp.builtIn != frameNo) {
+            lp.builtIn = frameNo;
+            double t0 = plat::getTime();
+            size_t n = (size_t)lp.w * lp.h;
+            pixels.resize(n * 2);
+            nv2afx::patternLoopFrame(pat, lp.made, lp.frames, lp.w, lp.h, &pixels[0], &pixels[n]);
+            u8* base = lp.tex->mem + (size_t)lp.made * (lp.h + 2) * lp.tex->pitch;
+            size_t row = (size_t)lp.w * 4;
+            memcpy(base, &pixels[0], row);
+            for (int y = 0; y < lp.h; ++y) memcpy(base + (size_t)(y + 1) * lp.tex->pitch, &pixels[(size_t)y * lp.w], row);
+            memcpy(base + (size_t)(lp.h + 1) * lp.tex->pitch, &pixels[(size_t)(lp.h - 1) * lp.w], row);
+            lp.buildSeconds += plat::getTime() - t0;
+            if (boundTex1 == lp.tex) tex1Dirty = true;
+            if (++lp.made == lp.frames)
+                plat::log("[nv2a] edition pattern %d: %d frames made in %.0f ms, %.0f KB", (int)pat, lp.frames,
+                          lp.buildSeconds * 1000.0, lp.tex->pitch * (double)lp.tex->height / 1024.0);
+        }
+        return lp;
     }
 
     // Mesh vertices (texture coordinates already in texels).
