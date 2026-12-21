@@ -848,14 +848,19 @@ const luaL_Reg kQuadMethods[] = {
 
 ShaderObject* checkShader(lua_State* L, int idx) { return (ShaderObject*)luax_checkobject(L, idx, "Shader"); }
 
+int shaderSendAt(lua_State* L, ShaderObject* s, const char* name, int first, int nargs);
 int sh_send(lua_State* L) {
     ShaderObject* s = checkShader(L, 1);
     const char* name = luaL_checkstring(L, 2);
+    return shaderSendAt(L, s, name, 3, lua_gettop(L) - 2);
+}
+// shader:send(name, ...) with the values at first.. (nargs of them).
+int shaderSendAt(lua_State* L, ShaderObject* s, const char* name, int first, int nargs) {
     int ui = s->find(name);
-    if (ui < 0) return 0;   // LÃ–VE errors here; we are lenient.
+    if (ui < 0) return 0;   // LÖVE errors here; we are lenient.
     const gfx::UniformInfo* u = &s->sh->uniforms[ui];
     if (u->type == gfx::UNIFORM_SAMPLER) {
-        TextureObject* t = checkTexture(L, 3);
+        TextureObject* t = checkTexture(L, first);
         if (g_state.shader.get() == s) flush();
         s->sh->setUniformTexture(ui, t->texture());
         if (ui == s->sh->mainStandIn) s->standIn = t;
@@ -863,11 +868,10 @@ int sh_send(lua_State* L) {
     }
     int comps = u->type == gfx::UNIFORM_MAT ? u->components * u->components : u->components;
     FloatBuf vals;
-    int nargs = lua_gettop(L) - 2;
     int count = nargs < u->arraySize ? nargs : u->arraySize;
     if (count < 1) count = 1;
     for (int i = 0; i < count; ++i) {
-        int idx = 3 + i;
+        int idx = first + i;
         int type = lua_type(L, idx);
         if (type == LUA_TTABLE) {
             int n = (int)lua_objlen(L, idx);
@@ -1809,18 +1813,32 @@ int w_reset(lua_State* L) {
 }
 
 // ------------------------------------------------------------- Lua: draw
+int drawTextureAt(lua_State* L, int ti, int qi);
 int w_draw(lua_State* L) {
     const char* type = luax_objecttype(L, 1);
     if (!type) return luaL_error(L, "bad argument #1 to 'draw' (Drawable expected)");
     applyCanvas();
-    if (luax_istype(type, "Texture")) {
-        TextureObject* t = checkTexture(L, 1);
+    if (luax_istype(type, "Texture")) return drawTextureAt(L, 1, 2);
+    if (strcmp(type, "Text") == 0) {
+        TextObject* t = checkText(L, 1);
+        t->rebuild();
+        drawGlyphs(t->quads, g_transform * readTransform(L, 2));
+        return 0;
+    }
+    return luaL_error(L, "Drawing a %s is not supported", type);
+}
+
+// love.graphics.draw(texture, [quad,] x, y, r, sx, sy...) with the texture at
+// ti and the rest from ti + 1 (canvas already applied).
+int drawTextureAt(lua_State* L, int ti, int qi) {
+    {
+        TextureObject* t = checkTexture(L, ti);
         if (t == (TextureObject*)g_state.canvas.get())
             return luaL_error(L, "Cannot render a Canvas to itself!");
-        Quad* q = (Quad*)luax_toobject(L, 2, "Quad");
+        Quad* q = (Quad*)luax_toobject(L, qi, "Quad");
         gfx::Texture* tx = t->texture();
         if (!tx) return 0;   // a small mod image there's no memory for yet
-        Matrix m = g_transform * readTransform(L, q ? 3 : 2);
+        Matrix m = g_transform * readTransform(L, q ? qi + 1 : qi);
         useTexture(tx);
         if (q) {
             float u0 = (float)(q->x / q->sw), v0 = (float)(q->y / q->sh);
@@ -1831,13 +1849,6 @@ int w_draw(lua_State* L) {
         }
         return 0;
     }
-    if (strcmp(type, "Text") == 0) {
-        TextObject* t = checkText(L, 1);
-        t->rebuild();
-        drawGlyphs(t->quads, g_transform * readTransform(L, 2));
-        return 0;
-    }
-    return luaL_error(L, "Drawing a %s is not supported", type);
 }
 
 int printImpl(lua_State* L, bool formatted) {
@@ -2542,6 +2553,28 @@ void gfx_rotate(lua_State* L, double angle) {
     m.d = m.a;
     g_transform = g_transform * m;
 }
+
+// More of love.graphics for l_move.cpp's native sprite drawing, each the same
+// code as the Lua call.
+void* gfx_toShader(lua_State* L, int idx) { return luax_toobject(L, idx, "Shader"); }
+void gfx_shaderSend(lua_State* L, void* s, const char* name, int idx) {
+    shaderSendAt(L, (ShaderObject*)s, name, idx, 1);
+}
+void gfx_setShader(void* s) {   // love.graphics.setShader(s or nil)
+    if ((ShaderObject*)s != g_state.shader.get()) {
+        flush();
+        g_state.shader = (ShaderObject*)s;
+    }
+}
+void gfx_setColorAt(lua_State* L, int idx) { g_state.color = readColor(L, idx, 1.0f); }
+// love.graphics.draw(image, quad, x, y, r, sx, sy) with those at ti...
+void gfx_drawImageQuad(lua_State* L, int ti) {
+    const char* type = luax_objecttype(L, ti);
+    if (!type || !luax_istype(type, "Texture")) luaL_error(L, "bad argument #1 to 'draw' (Drawable expected)");
+    applyCanvas();
+    drawTextureAt(L, ti, ti + 1);
+}
+void gfx_pop(lua_State* L) { w_pop(L); }
 
 int graphicsWidth() { return g_dev ? g_dev->width() : 1280; }
 int graphicsHeight() { return g_dev ? g_dev->height() : 720; }

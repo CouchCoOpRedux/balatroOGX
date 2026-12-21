@@ -44,27 +44,246 @@ void gfx_push(lua_State* L);
 void gfx_translate(lua_State* L, double x, double y);
 void gfx_scale(lua_State* L, double sx, double sy);
 void gfx_rotate(lua_State* L, double a);
+void* gfx_toShader(lua_State* L, int idx);
+void gfx_shaderSend(lua_State* L, void* s, const char* name, int idx);
+void gfx_setShader(void* s);
+void gfx_setColorAt(lua_State* L, int idx);
+void gfx_drawImageQuad(lua_State* L, int ti);
+void gfx_pop(lua_State* L);
 
 namespace {
 
+#define MOVE_KEYS(X) \
+    X(K_X, "x") \
+    X(K_Y, "y") \
+    X(K_W, "w") \
+    X(K_H, "h") \
+    X(K_R, "r") \
+    X(K_SCALE, "scale") \
+    X(K_T, "T") \
+    X(K_VT, "VT") \
+    X(K_VELOCITY, "velocity") \
+    X(K_JUICE, "juice") \
+    X(K_HANDLED_ELSEWHERE, "handled_elsewhere") \
+    X(K_END_TIME, "end_time") \
+    X(K_START_TIME, "start_time") \
+    X(K_SCALE_AMT, "scale_amt") \
+    X(K_R_AMT, "r_amt") \
+    X(K_FRAME, "FRAME") \
+    X(K_MOVE, "MOVE") \
+    X(K_OLD_MAJOR, "OLD_MAJOR") \
+    X(K_MAJOR, "MAJOR") \
+    X(K_CREATED_ON_PAUSE, "created_on_pause") \
+    X(K_ALIGNMENT, "alignment") \
+    X(K_TYPE, "type") \
+    X(K_PREV_TYPE, "prev_type") \
+    X(K_OFFSET, "offset") \
+    X(K_PREV_OFFSET, "prev_offset") \
+    X(K_LR_CLAMP, "lr_clamp") \
+    X(K_CALCING, "CALCING") \
+    X(K_ROLE, "role") \
+    X(K_ROLE_TYPE, "role_type") \
+    X(K_MAJOR_LC, "major") \
+    X(K_STATIONARY, "STATIONARY") \
+    X(K_NEW_ALIGNMENT, "NEW_ALIGNMENT") \
+    X(K_CONFIG, "config") \
+    X(K_REFRESH_MOVEMENT, "refresh_movement") \
+    X(K_XY_BOND, "xy_bond") \
+    X(K_R_BOND, "r_bond") \
+    X(K_SCALE_BOND, "scale_bond") \
+    X(K_WH_BOND, "wh_bond") \
+    X(K_ZOOM, "zoom") \
+    X(K_STATES, "states") \
+    X(K_DRAG, "drag") \
+    X(K_HOVER, "hover") \
+    X(K_IS, "is") \
+    X(K_PINCH, "pinch") \
+    X(K_SHADOW_PARRALLAX, "shadow_parrallax") \
+    X(K_TEMP_OFFS, "temp_offs") \
+    X(K_LAYERED_PARALLAX, "layered_parallax") \
+    X(K_ARGS, "ARGS") \
+    X(K_GET_MAJOR, "get_major") \
+    X(K_G, "G") \
+    X(K_FRAMES, "FRAMES") \
+    X(K_SETTINGS, "SETTINGS") \
+    X(K_PAUSED, "paused") \
+    X(K_EXP_TIMES, "exp_times") \
+    X(K_MAX_VEL, "max_vel") \
+    X(K_TIMERS, "TIMERS") \
+    X(K_REAL, "REAL") \
+    X(K_ROOM, "ROOM") \
+    X(K_REFRESH_FRAME_MAJOR_CACHE, "REFRESH_FRAME_MAJOR_CACHE") \
+    X(K_GLUED, "Glued") \
+    X(K_MINOR, "Minor") \
+    X(K_MAJOR_ROLE, "Major") \
+    X(K_WEAK, "Weak") \
+    X(K_STRONG, "Strong") \
+    X(K_PARENT, "parent") \
+    X(K_TILESCALE, "TILESCALE") \
+    X(K_TILESIZE, "TILESIZE") \
+    X(K_XY, "xy") \
+    X(K_MOVE_METHOD, "move") \
+    X(K_SETTINGS_REDUCED, "reduced_motion") \
+    X(K_ROLE_DRAW_MAJOR, "draw_major") \
+    X(K_ARGS_PREP, "prep_shader") \
+    X(K_CURSOR_POS, "cursor_pos") \
+    X(K_TILT_VAR, "tilt_var") \
+    X(K_MX, "mx") \
+    X(K_MY, "my") \
+    X(K_CANV_SCALE, "CANV_SCALE") \
+    X(K_CONTROLLER, "CONTROLLER") \
+    X(K_CURSOR_POSITION, "cursor_position") \
+    X(K_SHADERS, "SHADERS") \
+    X(K_MOUSE_DAMPING, "mouse_damping") \
+    X(K_HOVER_TILT, "hover_tilt") \
+    X(K_DISSOLVE, "dissolve") \
+    X(K_ID, "ID") \
+    X(K_GET_POS_PIXEL, "get_pos_pixel") \
+    X(K_GET_IMAGE_DIMS, "get_image_dims") \
+    X(K_DISSOLVE_COLOURS, "dissolve_colours") \
+    X(K_C, "C") \
+    X(K_CLEAR, "CLEAR") \
+    X(K_DRAW_FROM, "draw_from") \
+    X(K_DRAW_SELF, "draw_self") \
+    X(K_VIDEO, "video") \
+    X(K_VISIBLE, "visible") \
+    X(K_SPRITE_POS, "sprite_pos") \
+    X(K_SPRITE_POS_COPY, "sprite_pos_copy") \
+    X(K_SET_SPRITE_POS, "set_sprite_pos") \
+    X(K_ATLAS, "atlas") \
+    X(K_IMAGE, "image") \
+    X(K_SPRITE, "sprite") \
+    X(K_BRUTE_OVERLAY, "BRUTE_OVERLAY") \
+    X(K_WHITE, "WHITE") \
+    X(K_DRAW_HASH, "DRAW_HASH") \
+    X(K_DRAW_BOUNDINGRECT, "draw_boundingrect") \
+    X(K_UNDER_OVERLAY, "under_overlay") \
+    X(K_DEBUG, "DEBUG") \
+    X(K_SHADER_TAB, "shader_tab") \
+    X(K_RETS, "RETS") \
+    X(K_PX, "px") \
+    X(K_PY, "py") \
+    X(K_IMAGE_DIMS, "image_dims") \
+    X(K_DRAW_FROM_OFFSET, "draw_from_offset") \
+    X(K_SCALE_MAG, "scale_mag") \
+    X(K_DISSOLVE_SHADER, "dissolve") \
+    X(K_VORTEX, "vortex") \
+    X(K_MOUSE_SCREEN_POS, "mouse_screen_pos") \
+    X(K_SCREEN_SCALE, "screen_scale") \
+    X(K_HOVERING, "hovering") \
+    X(K_TIME, "time") \
+    X(K_TEXTURE_DETAILS, "texture_details") \
+    X(K_IMAGE_DETAILS, "image_details") \
+    X(K_BURN_COLOUR_1, "burn_colour_1") \
+    X(K_BURN_COLOUR_2, "burn_colour_2") \
+    X(K_SHADOW, "shadow") \
+    X(K_LAYER_SHADOW, "shadow") \
+    X(K_LAYER_CARD, "card") \
+    X(K_LAYER_BOTH, "both") \
+    X(K_SEND_TO_SHADER, "send_to_shader") \
+    X(K_AMT, "amt") \
+    X(K_CHILDREN, "children") \
+    X(K_SHARED_SHADOW, "shared_shadow") \
+    X(K_SPRITE_FACING, "sprite_facing") \
+    X(K_FRONT_STR, "front") \
+    X(K_BACK, "back") \
+    X(K_CENTER, "center") \
+    X(K_NO_SHADOW, "no_shadow") \
+    X(K_GRAPHICS, "GRAPHICS") \
+    X(K_SHADOWS, "shadows") \
+    X(K_ON, "On") \
+    X(K_ABILITY, "ability") \
+    X(K_EFFECT, "effect") \
+    X(K_GLASS_CARD, "Glass Card") \
+    X(K_STONE_CARD, "Stone Card") \
+    X(K_GREYED, "greyed") \
+    X(K_AREA, "area") \
+    X(K_DISCARD, "discard") \
+    X(K_DECK, "deck") \
+    X(K_HIGHLIGHTED, "highlighted") \
+    X(K_PLAY, "play") \
+    X(K_TITLE_2, "title_2") \
+    X(K_SHADOW_HEIGHT, "shadow_height") \
+    X(K_FOCUSED_UI, "focused_ui") \
+    X(K_HAND, "hand") \
+    X(K_FOCUS, "focus") \
+    X(K_DX, "dx") \
+    X(K_DY, "dy") \
+    X(K_HOVER_OFFSET, "hover_offset") \
+    X(K_AMBIENT_TILT, "ambient_tilt") \
+    X(K_PARTICLES, "particles") \
+    X(K_PRICE, "price") \
+    X(K_BUY_BUTTON, "buy_button") \
+    X(K_BUY_AND_USE_BUTTON, "buy_and_use_button") \
+    X(K_USE_BUTTON, "use_button") \
+    X(K_FACING, "facing") \
+    X(K_EDITION, "edition") \
+    X(K_NEGATIVE, "negative") \
+    X(K_NAME, "name") \
+    X(K_ANTIMATTER, "Antimatter") \
+    X(K_DISCOVERED, "discovered") \
+    X(K_BYPASS_DISCOVERY_CENTER, "bypass_discovery_center") \
+    X(K_CONSUMEABLE, "consumeable") \
+    X(K_UNLOCKED, "unlocked") \
+    X(K_DEMO, "demo") \
+    X(K_SET, "set") \
+    X(K_EDITION_STR, "Edition") \
+    X(K_JOKER, "Joker") \
+    X(K_SHARED_UNDISCOVERED_JOKER, "shared_undiscovered_joker") \
+    X(K_SHARED_UNDISCOVERED_TAROT, "shared_undiscovered_tarot") \
+    X(K_INVISIBLE_JOKER, "Invisible Joker") \
+    X(K_VOUCHER, "voucher") \
+    X(K_SEAL, "seal") \
+    X(K_ETERNAL, "eternal") \
+    X(K_RENTAL, "rental") \
+    X(K_PERISHABLE, "perishable") \
+    X(K_STICKER, "sticker") \
+    X(K_STICKER_RUN, "sticker_run") \
+    X(K_NONE, "NONE") \
+    X(K_RUN_STAKE_STICKERS, "run_stake_stickers") \
+    X(K_SPECTRAL, "Spectral") \
+    X(K_DEBUFF, "debuff") \
+    X(K_THE_SOUL, "The Soul") \
+    X(K_VOUCHER_SET, "Voucher") \
+    X(K_BOOSTER_SET, "Booster") \
+    X(K_SOUL_POS, "soul_pos") \
+    X(K_BOOSTER, "booster") \
+    X(K_HOLO, "holo") \
+    X(K_FOIL, "foil") \
+    X(K_POLYCHROME, "polychrome") \
+    X(K_NEGATIVE_SHINE, "negative_shine") \
+    X(K_SHARED_SEALS, "shared_seals") \
+    X(K_GOLD, "Gold") \
+    X(K_SHARED_STICKER_ETERNAL, "shared_sticker_eternal") \
+    X(K_SHARED_STICKER_PERISHABLE, "shared_sticker_perishable") \
+    X(K_SHARED_STICKER_RENTAL, "shared_sticker_rental") \
+    X(K_SHARED_STICKERS, "shared_stickers") \
+    X(K_SHARED_SOUL, "shared_soul") \
+    X(K_FLOATING_SPRITE, "floating_sprite") \
+    X(K_HOLOGRAM_NAME, "Hologram") \
+    X(K_HOLOGRAM, "hologram") \
+    X(K_PLAYED, "played") \
+    X(K_RANK, "rank") \
+    X(K_CARDS, "cards") \
+    X(K_BACK_OVERLAY, "back_overlay") \
+    X(K_DRAW, "draw") \
+    X(K_SOUL_PARTS, "soul_parts") \
+    X(K_H_POPUP, "h_popup") \
+    X(K_DRAW_SHADER_METHOD, "draw_shader") \
+    X(K_NEGATIVE_STR, "negative")
+
 enum Key {
-    K_X, K_Y, K_W, K_H, K_R, K_SCALE, K_T, K_VT, K_VELOCITY, K_JUICE, K_HANDLED_ELSEWHERE, K_END_TIME,
-    K_START_TIME, K_SCALE_AMT, K_R_AMT, K_FRAME, K_MOVE, K_OLD_MAJOR, K_MAJOR, K_CREATED_ON_PAUSE, K_ALIGNMENT,
-    K_TYPE, K_PREV_TYPE, K_OFFSET, K_PREV_OFFSET, K_LR_CLAMP, K_CALCING, K_ROLE, K_ROLE_TYPE, K_MAJOR_LC,
-    K_STATIONARY, K_NEW_ALIGNMENT, K_CONFIG, K_REFRESH_MOVEMENT, K_XY_BOND, K_R_BOND, K_SCALE_BOND, K_WH_BOND,
-    K_ZOOM, K_STATES, K_DRAG, K_HOVER, K_IS, K_PINCH, K_SHADOW_PARRALLAX, K_TEMP_OFFS, K_LAYERED_PARALLAX,
-    K_ARGS, K_GET_MAJOR, K_G, K_FRAMES, K_SETTINGS, K_PAUSED, K_EXP_TIMES, K_MAX_VEL, K_TIMERS, K_REAL, K_ROOM,
-    K_REFRESH_FRAME_MAJOR_CACHE, K_GLUED, K_MINOR, K_MAJOR_ROLE, K_WEAK, K_STRONG, K_PARENT, K_TILESCALE,
-    K_TILESIZE, K_XY, K_MOVE_METHOD, K_COUNT
+#define KEY_ENUM(k, s) k,
+    MOVE_KEYS(KEY_ENUM)
+#undef KEY_ENUM
+    K_COUNT
 };
-const char* const kNames[K_COUNT] = {
-    "x", "y", "w", "h", "r", "scale", "T", "VT", "velocity", "juice", "handled_elsewhere", "end_time",
-    "start_time", "scale_amt", "r_amt", "FRAME", "MOVE", "OLD_MAJOR", "MAJOR", "created_on_pause", "alignment",
-    "type", "prev_type", "offset", "prev_offset", "lr_clamp", "CALCING", "role", "role_type", "major",
-    "STATIONARY", "NEW_ALIGNMENT", "config", "refresh_movement", "xy_bond", "r_bond", "scale_bond", "wh_bond",
-    "zoom", "states", "drag", "hover", "is", "pinch", "shadow_parrallax", "temp_offs", "layered_parallax",
-    "ARGS", "get_major", "G", "FRAMES", "SETTINGS", "paused", "exp_times", "max_vel", "TIMERS", "REAL", "ROOM",
-    "REFRESH_FRAME_MAJOR_CACHE", "Glued", "Minor", "Major", "Weak", "Strong", "parent", "TILESCALE", "TILESIZE", "xy", "move"};
+const char* const kNames[] = {
+#define KEY_NAME(k, s) s,
+    MOVE_KEYS(KEY_NAME)
+#undef KEY_NAME
+};
+typedef char kNamesMatchKeys[sizeof(kNames) / sizeof(kNames[0]) == K_COUNT ? 1 : -1];
 
 struct State {
     global_State* g;      // the lua_State family the strings belong to
@@ -72,8 +291,11 @@ struct State {
     int anchorRef;        // registry table holding the strings
     int alignRef;         // the game's Moveable.align_to_major
     double kmax;          // steady cards' cap on move_xy's pull (0: the game's own)
+    // The game's own sprite functions (for what the native ones hand back,
+    // and to tell them from a subclass's).
+    int drawShaderRef, drawSelfRef, getPosPixelRef, getImageDimsRef, boundingRectRef, drawHashRef;
 };
-State S = {NULL, {NULL}, LUA_NOREF, LUA_NOREF, 0};
+State S = {NULL, {NULL}, LUA_NOREF, LUA_NOREF, 0, LUA_NOREF, LUA_NOREF, LUA_NOREF, LUA_NOREF, LUA_NOREF, LUA_NOREF};
 
 typedef TValue V;
 
@@ -723,11 +945,7 @@ int w_get_major(lua_State* L) {
 }
 
 // prep_draw(moveable, scale, rotate, offset)
-int w_prep_draw(lua_State* L) {
-    checkState(L);
-    V m = arg(L, 1), offset = arg(L, 4);
-    double scale = luaL_checknumber(L, 2);
-    bool hasRotate = lua_toboolean(L, 3) != 0;
+void prepDrawN(lua_State* L, const V& m, double scale, const V& rotate, const V& offset) {
     V Gt = globalG(L);
     gfx_push(L);
     gfx_scale(L, num(L, Gt, K_TILESCALE) * num(L, Gt, K_TILESIZE), num(L, Gt, K_TILESCALE) * num(L, Gt, K_TILESIZE));
@@ -759,12 +977,800 @@ int w_prep_draw(lua_State* L) {
     double vtx = num(L, VT, K_X), vty = num(L, VT, K_Y), vtw = num(L, VT, K_W), vth = num(L, VT, K_H);
     gfx_translate(L, vtx + vtw / 2 + ox + lp[0], vty + vth / 2 + oy + lp[1]);
     double vtr = num(L, VT, K_R);
-    if (vtr != 0 || truthy(get(L, m, K_JUICE)) || hasRotate) {
-        gfx_rotate(L, vtr + (hasRotate ? luaL_checknumber(L, 3) : 0));
+    if (vtr != 0 || truthy(get(L, m, K_JUICE)) || truthy(rotate)) {
+        gfx_rotate(L, vtr + (truthy(rotate) ? toNum(L, rotate, K_R) : 0));
     }
     double vts = num(L, VT, K_SCALE);
     gfx_translate(L, -scale * vtw * (vts) / 2, -scale * vth * (vts) / 2);
     gfx_scale(L, vts * scale, vts * scale);
+}
+int w_prep_draw(lua_State* L) {
+    checkState(L);
+    prepDrawN(L, arg(L, 1), luaL_checknumber(L, 2), arg(L, 3), arg(L, 4));
+    return 0;
+}
+
+// ------------------------------------------------------- native sprite drawing
+// Sprite:draw_shader, draw_self and draw_from (engine/sprite.lua): every card
+// layer, shadow, seal and sticker goes through them.
+
+inline void pushNum(lua_State* L, double d) { lua_pushnumber(L, d); }
+
+// t[key] for any key (a shader name here), as Lua's gettable does it.
+V getAny(lua_State* L, const V& t, const V& key) {
+    if (ttisstring(&key) && ttistable(&t)) {
+        const TValue* o = &t;
+        for (int loop = 0; loop < 100; ++loop) {
+            if (!ttistable(o)) break;
+            Table* h = hvalue(o);
+            const TValue* res = luaH_getstr(h, rawtsvalue(&key));
+            if (!ttisnil(res)) return *res;
+            const TValue* tm = fasttm(L, h->metatable, TM_INDEX);
+            if (tm == NULL) return nilV();
+            if (!ttistable(tm)) break;
+            o = tm;
+        }
+    }
+    lua_checkstack(L, 3);
+    push(L, t);
+    push(L, key);
+    lua_gettable(L, -2);
+    V v = popV(L);
+    L->top--;
+    return v;
+}
+// t[i], t[i] = v for array indices, the same way.
+V getI(lua_State* L, const V& t, int i) {
+    if (ttistable(&t)) {
+        const TValue* res = luaH_getnum(hvalue(&t), i);
+        if (!ttisnil(res)) return *res;
+        if (fasttm(L, hvalue(&t)->metatable, TM_INDEX) == NULL) return nilV();
+    }
+    lua_checkstack(L, 3);
+    push(L, t);
+    lua_pushnumber(L, i);
+    lua_gettable(L, -2);
+    V v = popV(L);
+    L->top--;
+    return v;
+}
+void setI(lua_State* L, const V& t, int i, const V& v) {
+    if (ttistable(&t)) {
+        Table* h = hvalue(&t);
+        TValue* slot = const_cast<TValue*>(luaH_getnum(h, i));
+        if (!ttisnil(slot)) {
+            setobj2t(L, slot, &v);
+            h->flags = 0;
+            luaC_barriert(L, h, &v);
+            return;
+        }
+    }
+    lua_checkstack(L, 3);
+    push(L, t);
+    lua_pushnumber(L, i);
+    push(L, v);
+    lua_settable(L, -3);
+    L->top--;
+}
+
+// t.k = t.k or {}: the table (new ones are stored before being returned).
+V tableField(lua_State* L, const V& t, int k) {
+    V cur = get(L, t, k);
+    if (truthy(cur)) {
+        set(L, t, k, cur);
+        return cur;
+    }
+    lua_checkstack(L, 1);
+    lua_newtable(L);
+    V n = *(L->top - 1);
+    set(L, t, k, n);
+    L->top--;
+    return get(L, t, k);
+}
+
+bool sameRef(lua_State* L, const V& f, int ref) {
+    if (ref == LUA_NOREF) return false;
+    lua_checkstack(L, 1);
+    lua_rawgeti(L, LUA_REGISTRYINDEX, ref);
+    bool same = rawEq(*(L->top - 1), f);
+    L->top--;
+    return same;
+}
+
+// obj:name(args...) through the method obj has, with n values from args.
+// Leaves nres results on the stack.
+void callMethod(lua_State* L, const V& obj, int k, const V* args, int n, int nres) {
+    V f = get(L, obj, k);
+    lua_checkstack(L, n + 2);
+    push(L, f);
+    push(L, obj);
+    for (int i = 0; i < n; ++i) push(L, args[i]);
+    lua_call(L, n + 1, nres);
+}
+
+int w_draw_self(lua_State* L);
+int w_draw_from(lua_State* L);
+int w_draw_shader(lua_State* L);
+void drawSelfN(lua_State* L, const V& self, const V& overlay);
+void drawFromN(lua_State* L, const V& self, const V& other, const V& ms, const V& mr, const V& mx, const V& my);
+
+// add_to_drawhash(obj): G.DRAW_HASH[#G.DRAW_HASH + 1] = obj
+void drawHashN(lua_State* L, const V& obj) {
+    lua_checkstack(L, 3);
+    lua_getglobal(L, "add_to_drawhash");
+    V f = *(L->top - 1);
+    if (!sameRef(L, f, S.drawHashRef)) {
+        push(L, obj);
+        lua_call(L, 1, 0);
+        return;
+    }
+    L->top--;
+    if (!truthy(obj)) return;
+    V dh = get(L, globalG(L), K_DRAW_HASH);
+    if (!ttistable(&dh)) {   // let the game's raise the error
+        lua_rawgeti(L, LUA_REGISTRYINDEX, S.drawHashRef);
+        push(L, obj);
+        lua_call(L, 1, 0);
+        return;
+    }
+    setI(L, dh, luaH_getn(hvalue(&dh)) + 1, obj);
+}
+
+// self:draw_boundingrect() (Node's: remembers G.under_overlay, and with
+// G.DEBUG draws the outline, which the game's own still does).
+void boundingRectN(lua_State* L, const V& self) {
+    V f = get(L, self, K_DRAW_BOUNDINGRECT);
+    if (!sameRef(L, f, S.boundingRectRef)) {
+        callMethod(L, self, K_DRAW_BOUNDINGRECT, NULL, 0, 0);
+        return;
+    }
+    V Gt = globalG(L);
+    set(L, self, K_UNDER_OVERLAY, get(L, Gt, K_UNDER_OVERLAY));
+    if (truthy(get(L, Gt, K_DEBUG))) {
+        lua_checkstack(L, 2);
+        lua_rawgeti(L, LUA_REGISTRYINDEX, S.boundingRectRef);
+        push(L, self);
+        lua_call(L, 1, 0);
+    }
+}
+
+// prep_draw(m, scale, rotate, offset), natively when it is the native one.
+void callPrepDraw(lua_State* L, const V& m, double scale, const V& rotate, const V& offset) {
+    lua_checkstack(L, 5);
+    lua_getglobal(L, "prep_draw");
+    V f = *(L->top - 1);
+    if (ttisfunction(&f) && clvalue(&f)->c.isC && clvalue(&f)->c.f == w_prep_draw) {
+        L->top--;
+        prepDrawN(L, m, scale, rotate, offset);
+        return;
+    }
+    push(L, m);
+    lua_pushnumber(L, scale);
+    push(L, rotate);
+    push(L, offset);
+    lua_call(L, 4, 0);
+}
+
+void setColorV(lua_State* L, const V& c) {
+    lua_checkstack(L, 1);
+    push(L, c);
+    gfx_setColorAt(L, lua_gettop(L));
+    L->top--;
+}
+
+// love.graphics.draw(image, quad, x, y, r, sx, sy)
+void drawImageQuad(lua_State* L, const V& image, const V& quad, double x, double y, double r, double sx, double sy) {
+    lua_checkstack(L, 7);
+    push(L, image);
+    push(L, quad);
+    lua_pushnumber(L, x);
+    lua_pushnumber(L, y);
+    lua_pushnumber(L, r);
+    lua_pushnumber(L, sx);
+    lua_pushnumber(L, sy);
+    gfx_drawImageQuad(L, lua_gettop(L) - 6);
+    L->top -= 7;
+}
+
+// Sprite:draw_self(overlay)
+void drawSelfN(lua_State* L, const V& self, const V& overlay) {
+    if (truthy(get(L, self, K_VIDEO))) {   // (no video in the game: the game's own)
+        lua_checkstack(L, 3);
+        lua_rawgeti(L, LUA_REGISTRYINDEX, S.drawSelfRef);
+        push(L, self);
+        push(L, overlay);
+        lua_call(L, 2, 0);
+        return;
+    }
+    if (!truthy(get(L, get(L, self, K_STATES), K_VISIBLE))) return;
+    V sp = get(L, self, K_SPRITE_POS), spc = get(L, self, K_SPRITE_POS_COPY);
+    if (!rawEq(get(L, sp, K_X), get(L, spc, K_X)) || !rawEq(get(L, sp, K_Y), get(L, spc, K_Y))) {
+        V a = get(L, self, K_SPRITE_POS);
+        callMethod(L, self, K_SET_SPRITE_POS, &a, 1, 0);
+    }
+    callPrepDraw(L, self, 1, nilV(), nilV());
+    V scale = get(L, self, K_SCALE), VT = get(L, self, K_VT), T = get(L, self, K_T);
+    gfx_scale(L, 1 / (num(L, scale, K_X) / num(L, VT, K_W)), 1 / (num(L, scale, K_Y) / num(L, VT, K_H)));
+    V c = overlay;
+    if (!truthy(c)) c = get(L, globalG(L), K_BRUTE_OVERLAY);
+    if (!truthy(c)) c = get(L, get(L, globalG(L), K_C), K_WHITE);
+    setColorV(L, c);
+    drawImageQuad(L, get(L, get(L, self, K_ATLAS), K_IMAGE), get(L, self, K_SPRITE), 0, 0, 0,
+                  num(L, VT, K_W) / (num(L, T, K_W)), num(L, VT, K_H) / (num(L, T, K_H)));
+    gfx_pop(L);
+    drawHashN(L, self);
+    boundingRectN(L, self);
+    if (truthy(get(L, self, K_SHADER_TAB))) gfx_setShader(NULL);
+}
+
+// Sprite:draw_from(other_obj, ms, mr, mx, my)
+void drawFromN(lua_State* L, const V& self, const V& other, const V& ms, const V& mr, const V& mx, const V& my) {
+    V off = tableField(L, get(L, self, K_ARGS), K_DRAW_FROM_OFFSET);
+    set(L, off, K_X, truthy(mx) ? mx : numV(0));
+    set(L, off, K_Y, truthy(my) ? my : numV(0));
+    double scale = 1 + (truthy(ms) ? toNum(L, ms, K_SCALE) : 0);
+    callPrepDraw(L, other, scale, truthy(mr) ? mr : numV(0), off);
+    V sm = get(L, other, K_SCALE_MAG);
+    double s = truthy(sm) ? toNum(L, sm, K_SCALE) : num(L, get(L, other, K_VT), K_SCALE);
+    gfx_scale(L, 1 / s, 1 / s);
+    V c = get(L, globalG(L), K_BRUTE_OVERLAY);
+    if (!truthy(c)) c = get(L, get(L, globalG(L), K_C), K_WHITE);
+    setColorV(L, c);
+    V oT = get(L, other, K_T), oVT = get(L, other, K_VT);
+    double otw = num(L, oT, K_W), ovtw = num(L, oVT, K_W);
+    drawImageQuad(L, get(L, get(L, self, K_ATLAS), K_IMAGE), get(L, self, K_SPRITE), -(otw / 2 - ovtw / 2) * 10, 0, 0,
+                  ovtw / (otw), num(L, oVT, K_H) / (num(L, oT, K_H)));
+    boundingRectN(L, self);
+    gfx_pop(L);
+}
+
+// One shader:send(name, value) with the value as Lua would pass it.
+void sendV(lua_State* L, void* sh, const char* name, const V& v) {
+    lua_checkstack(L, 1);
+    push(L, v);
+    gfx_shaderSend(L, sh, name, lua_gettop(L));
+    L->top--;
+}
+inline void sendN(lua_State* L, void* sh, const char* name, double d) { sendV(L, sh, name, numV(d)); }
+
+// Sprite:draw_shader(_shader, _shadow_height, _send, _no_tilt, other_obj, ms,
+// mr, mx, my, custom_shader, tilt_shadow), a[0..10] those arguments.
+void drawShaderN(lua_State* L, const V& self, const V* a) {
+    const V &shaderName = a[0], &shadowH = a[1], &sendArg = a[2], &otherObj = a[4];
+    const V &customShader = a[9], &tiltShadow = a[10];
+    V Gt = globalG(L);
+    V key = truthy(shaderName) ? shaderName : nilV();
+    if (!truthy(key)) {
+        lua_checkstack(L, 1);
+        pushKey(L, K_DISSOLVE_SHADER);
+        key = popV(L);
+    }
+    V shaderV = getAny(L, get(L, Gt, K_SHADERS), key);
+    lua_checkstack(L, 1);
+    push(L, shaderV);
+    void* sh = gfx_toShader(L, lua_gettop(L));
+    L->top--;
+    // A custom shader's sends, the vortex, or anything unexpected: the game's.
+    if (truthy(customShader) || isStr(shaderName, K_VORTEX) || !sh || (truthy(sendArg) && !ttisstring(&shaderName))) {
+        lua_checkstack(L, 13);
+        lua_rawgeti(L, LUA_REGISTRYINDEX, S.drawShaderRef);
+        push(L, self);
+        for (int i = 0; i < 11; ++i) push(L, a[i]);
+        lua_call(L, 12, 0);
+        return;
+    }
+    lua_checkstack(L, 1);
+    push(L, shaderV);   // kept while Lua may run
+
+    bool noTilt = truthy(a[3]);
+    if (truthy(get(L, get(L, Gt, K_SETTINGS), K_SETTINGS_REDUCED))) noTilt = true;
+    V dm = get(L, get(L, self, K_ROLE), K_ROLE_DRAW_MAJOR);
+    if (!truthy(dm)) dm = self;
+    bool hasShadow = truthy(shadowH);
+    double shh = 0;
+    if (hasShadow) {
+        shh = toNum(L, shadowH, K_SHADOW);
+        V VT = get(L, self, K_VT);
+        setN(L, VT, K_Y, num(L, VT, K_Y) - num(L, get(L, dm, K_SHADOW_PARRALLAX), K_Y) * shh);
+        setN(L, VT, K_X, num(L, VT, K_X) - num(L, get(L, dm, K_SHADOW_PARRALLAX), K_X) * shh);
+        setN(L, VT, K_SCALE, num(L, VT, K_SCALE) * (1 - 0.2 * shh));
+    }
+
+    V ps = tableField(L, get(L, self, K_ARGS), K_ARGS_PREP);
+    V cp = tableField(L, ps, K_CURSOR_POS);
+    V tv = get(L, dm, K_TILT_VAR);
+    double cs = num(L, Gt, K_CANV_SCALE);
+    if (truthy(tv)) {
+        setI(L, cp, 1, numV(num(L, tv, K_MX) * cs));
+        setI(L, cp, 2, numV(num(L, get(L, dm, K_TILT_VAR), K_MY) * cs));
+    } else {
+        V cpos = get(L, get(L, Gt, K_CONTROLLER), K_CURSOR_POSITION);
+        setI(L, cp, 1, numV(num(L, cpos, K_X) * cs));
+        setI(L, cp, 2, numV(num(L, get(L, get(L, Gt, K_CONTROLLER), K_CURSOR_POSITION), K_Y) * cs));
+    }
+    sendV(L, sh, "mouse_screen_pos", get(L, ps, K_CURSOR_POS));
+    V md = get(L, dm, K_MOUSE_DAMPING);
+    sendN(L, sh, "screen_scale",
+          num(L, Gt, K_TILESCALE) * num(L, Gt, K_TILESIZE) * (truthy(md) ? toNum(L, md, K_MOUSE_DAMPING) : 1) * cs);
+    if ((hasShadow && !truthy(tiltShadow)) || noTilt) {
+        sendN(L, sh, "hovering", 0);
+    } else {
+        V ht = get(L, dm, K_HOVER_TILT);
+        sendN(L, sh, "hovering", (truthy(ht) ? toNum(L, ht, K_HOVER_TILT) : 0) *
+                                     (truthy(tiltShadow) ? toNum(L, tiltShadow, K_SHADOW) : 1));
+    }
+    V dv = get(L, dm, K_DISSOLVE);
+    sendN(L, sh, "dissolve", fabs(truthy(dv) ? toNum(L, dv, K_DISSOLVE) : 0));
+    {
+        double t = 123.33412 * (num(L, dm, K_ID) / 1.14212);
+        sendN(L, sh, "time", t - floor(t / 3000) * 3000);   // Lua's %
+    }
+    // self:get_pos_pixel()
+    {
+        V f = get(L, self, K_GET_POS_PIXEL);
+        if (sameRef(L, f, S.getPosPixelRef)) {
+            V r = tableField(L, get(L, self, K_RETS), K_GET_POS_PIXEL);
+            V spos = get(L, self, K_SPRITE_POS), atlas = get(L, self, K_ATLAS);
+            setI(L, r, 1, get(L, spos, K_X));
+            setI(L, r, 2, get(L, get(L, self, K_SPRITE_POS), K_Y));
+            setI(L, r, 3, get(L, atlas, K_PX));
+            setI(L, r, 4, get(L, get(L, self, K_ATLAS), K_PY));
+            sendV(L, sh, "texture_details", get(L, get(L, self, K_RETS), K_GET_POS_PIXEL));
+        } else {
+            callMethod(L, self, K_GET_POS_PIXEL, NULL, 0, 1);
+            gfx_shaderSend(L, sh, "texture_details", lua_gettop(L));
+            L->top--;
+        }
+    }
+    // self:get_image_dims()
+    {
+        V f = get(L, self, K_GET_IMAGE_DIMS);
+        if (sameRef(L, f, S.getImageDimsRef)) {
+            sendV(L, sh, "image_details", get(L, self, K_IMAGE_DIMS));
+        } else {
+            callMethod(L, self, K_GET_IMAGE_DIMS, NULL, 0, 1);
+            gfx_shaderSend(L, sh, "image_details", lua_gettop(L));
+            L->top--;
+        }
+    }
+    for (int i = 1; i <= 2; ++i) {
+        V dc = get(L, dm, K_DISSOLVE_COLOURS);
+        V c = truthy(dc) ? getI(L, dc, i) : nilV();
+        if (!truthy(c)) c = get(L, get(L, Gt, K_C), K_CLEAR);
+        sendV(L, sh, i == 1 ? "burn_colour_1" : "burn_colour_2", c);
+    }
+    sendV(L, sh, "shadow", boolV(hasShadow));
+    if (truthy(sendArg)) sendV(L, sh, svalue(&shaderName), sendArg);
+
+    gfx_setShader(sh);
+    if (truthy(otherObj)) {
+        V f = get(L, self, K_DRAW_FROM);
+        if (isNative(f, w_draw_from)) drawFromN(L, self, otherObj, a[5], a[6], a[7], a[8]);
+        else callMethod(L, self, K_DRAW_FROM, a + 4, 5, 0);
+    } else {
+        V f = get(L, self, K_DRAW_SELF);
+        if (isNative(f, w_draw_self)) drawSelfN(L, self, nilV());
+        else callMethod(L, self, K_DRAW_SELF, NULL, 0, 0);
+    }
+    gfx_setShader(NULL);
+
+    if (hasShadow) {
+        V VT = get(L, self, K_VT);
+        setN(L, VT, K_Y, num(L, VT, K_Y) + num(L, get(L, dm, K_SHADOW_PARRALLAX), K_Y) * shh);
+        setN(L, VT, K_X, num(L, VT, K_X) + num(L, get(L, dm, K_SHADOW_PARRALLAX), K_X) * shh);
+        setN(L, VT, K_SCALE, num(L, VT, K_SCALE) / (1 - 0.2 * shh));
+    }
+    L->top--;   // shaderV
+}
+
+// ------------------------------------------------------------- Card:draw
+// Card:draw(layer) (card.lua): which layers, shaders and stickers a card
+// draws, in the game's order, each through the sprite's draw_shader (native
+// above unless the sprite has its own) and anything else (buttons, popups,
+// particles, other children) through its own draw.
+
+const double kPi = 3.14159265358979323846;   // Lua's math.pi
+
+inline V strV(int k) {
+    V v;
+    setsvalue(NULL, &v, S.k[k]);
+    return v;
+}
+
+// obj:draw_shader(a[0..10])
+void drawShaderOn(lua_State* L, const V& obj, const V* a) {
+    V f = get(L, obj, K_DRAW_SHADER_METHOD);
+    if (isNative(f, w_draw_shader)) {
+        drawShaderN(L, obj, a);
+        return;
+    }
+    callMethod(L, obj, K_DRAW_SHADER_METHOD, a, 11, 0);
+}
+// obj:draw_shader(shader, shadow_height, send, no_tilt, other_obj, ms, mr, mx, my, custom_shader, tilt_shadow)
+void dsh(lua_State* L, const V& obj, int shader, const V& shadowH = nilV(), const V& send = nilV(),
+         const V& noTilt = nilV(), const V& other = nilV(), const V& ms = nilV(), const V& mr = nilV(),
+         const V& mx = nilV(), const V& my = nilV(), const V& custom = nilV(), const V& tiltShadow = nilV()) {
+    V a[11] = {strV(shader), shadowH, send, noTilt, other, ms, mr, mx, my, custom, tiltShadow};
+    drawShaderOn(L, obj, a);
+}
+// obj:draw(arg)
+void drawObj(lua_State* L, const V& obj, const V* arg = NULL) {
+    callMethod(L, obj, K_DRAW, arg, arg ? 1 : 0, 0);
+}
+inline V child(lua_State* L, const V& self, int k) { return get(L, get(L, self, K_CHILDREN), k); }
+inline V sts(lua_State* L, const V& self) { return get(L, get(L, self, K_ARGS), K_SEND_TO_SHADER); }
+
+void cardDrawN(lua_State* L, const V& self, const V& layerArg) {
+    V layer = truthy(layerArg) ? layerArg : strV(K_LAYER_BOTH);
+    bool lShadow = isStr(layer, K_LAYER_SHADOW), lCard = isStr(layer, K_LAYER_CARD), lBoth = isStr(layer, K_LAYER_BOTH);
+    setN(L, self, K_HOVER_TILT, 1);
+    if (!truthy(get(L, get(L, self, K_STATES), K_VISIBLE))) return;
+    V Gt = globalG(L);
+
+    if (lShadow || lBoth) {
+        V st = tableField(L, get(L, self, K_ARGS), K_SEND_TO_SHADER);
+        double real = num(L, get(L, Gt, K_TIMERS), K_REAL);
+        V juice = get(L, self, K_JUICE);
+        double j = truthy(juice) ? num(L, juice, K_R) * 20 : 0;
+        double v1 = luaMin(num(L, get(L, self, K_VT), K_R) * 3, 1) + real / (28) + j +
+                    num(L, get(L, self, K_TILT_VAR), K_AMT);
+        setI(L, st, 1, numV(v1));
+        setI(L, st, 2, numV(num(L, get(L, Gt, K_TIMERS), K_REAL)));
+        // for k, v in pairs(self.children) do v.VT.scale = self.VT.scale end
+        V ch = get(L, self, K_CHILDREN);
+        lua_checkstack(L, 4);
+        push(L, ch);
+        lua_pushnil(L);
+        while (lua_next(L, -2)) {
+            V v = *(L->top - 1);
+            set(L, get(L, v, K_VT), K_SCALE, get(L, get(L, self, K_VT), K_SCALE));
+            L->top--;
+        }
+        L->top--;
+    }
+
+    {
+        V center = child(L, self, K_CENTER);
+        V shadow = (isStr(get(L, self, K_SPRITE_FACING), K_FRONT_STR) && truthy(center)) ? center
+                                                                                      : child(L, self, K_BACK);
+        set(L, Gt, K_SHARED_SHADOW, shadow);
+    }
+
+    // The shadow
+    if (!truthy(get(L, self, K_NO_SHADOW)) &&
+        isStr(get(L, get(L, get(L, Gt, K_SETTINGS), K_GRAPHICS), K_SHADOWS), K_ON) && (lShadow || lBoth)) {
+        V ability = get(L, self, K_ABILITY);
+        if (!isStr(get(L, ability, K_EFFECT), K_GLASS_CARD) && !truthy(get(L, self, K_GREYED))) {
+            V area = get(L, self, K_AREA);
+            bool ok;
+            if (truthy(area) && !rawEq(area, get(L, Gt, K_DISCARD)) &&
+                !isStr(get(L, get(L, area, K_CONFIG), K_TYPE), K_DECK))
+                ok = true;
+            else
+                ok = !truthy(area) || truthy(get(L, get(L, get(L, self, K_STATES), K_DRAG), K_IS));
+            if (ok) {
+                double vx = num(L, get(L, self, K_VELOCITY), K_X);
+                double base = 0 * (0.08 + 0.4 * sqrt(pow(vx, 2.0)));
+                double pick;
+                if ((truthy(get(L, self, K_HIGHLIGHTED)) && rawEq(area, get(L, Gt, K_PLAY))) ||
+                    truthy(get(L, get(L, get(L, self, K_STATES), K_DRAG), K_IS)))
+                    pick = 0.35;
+                else if (truthy(area) && isStr(get(L, get(L, area, K_CONFIG), K_TYPE), K_TITLE_2))
+                    pick = 0.04;
+                else
+                    pick = 0.1;
+                setN(L, self, K_SHADOW_HEIGHT, base + pick);
+                dsh(L, get(L, Gt, K_SHARED_SHADOW), K_DISSOLVE_SHADER, get(L, self, K_SHADOW_HEIGHT));
+            }
+        }
+    }
+
+    if ((lCard || lBoth) && !rawEq(get(L, self, K_AREA), get(L, Gt, K_HAND))) {
+        V fu = child(L, self, K_FOCUSED_UI);
+        if (truthy(fu)) drawObj(L, fu);
+    }
+
+    if (!(lCard || lBoth)) return;
+
+    // Hover and tilt
+    {
+        V tv = get(L, self, K_TILT_VAR);
+        if (truthy(tv)) {
+            set(L, self, K_TILT_VAR, tv);
+        } else {   // as the game: it reads self.tilt_var.dx here, which fails
+            getSlow(L, tv, K_DX);
+        }
+        tv = get(L, self, K_TILT_VAR);
+        const double tiltFactor = 0.3;
+        V states = get(L, self, K_STATES);
+        if (truthy(get(L, get(L, states, K_FOCUS), K_IS))) {
+            V cp = get(L, get(L, Gt, K_CONTROLLER), K_CURSOR_POSITION);
+            V T = get(L, self, K_T);
+            double ts = num(L, Gt, K_TILESCALE), tz = num(L, Gt, K_TILESIZE);
+            double mx = num(L, cp, K_X) + num(L, tv, K_DX) * num(L, T, K_W) * ts * tz;
+            double my = num(L, cp, K_Y) + num(L, tv, K_DY) * num(L, T, K_H) * ts * tz;
+            setN(L, tv, K_MY, my);   // a multiple assignment: the last target first
+            setN(L, tv, K_MX, mx);
+            V ho = get(L, self, K_HOVER_OFFSET);
+            double amt = fabs(num(L, ho, K_Y) + num(L, ho, K_X) - 1 + num(L, tv, K_DX) + num(L, tv, K_DY) - 1) * tiltFactor;
+            setN(L, tv, K_AMT, amt);
+        } else if (truthy(get(L, get(L, states, K_HOVER), K_IS))) {
+            V cp = get(L, get(L, Gt, K_CONTROLLER), K_CURSOR_POSITION);
+            V cx = get(L, cp, K_X), cy = get(L, cp, K_Y);
+            set(L, tv, K_MY, cy);
+            set(L, tv, K_MX, cx);
+            V ho = get(L, self, K_HOVER_OFFSET);
+            setN(L, tv, K_AMT, fabs(num(L, ho, K_Y) + num(L, ho, K_X) - 1) * tiltFactor);
+        } else {
+            V at = get(L, self, K_AMBIENT_TILT);
+            if (truthy(at)) {
+                double a = toNum(L, at, K_AMBIENT_TILT);
+                double id = num(L, self, K_ID);
+                double real = num(L, get(L, Gt, K_TIMERS), K_REAL);
+                double q = id / 1.14212;
+                double angle = real * (1.56 + (q - floor(q / 1) * 1)) + id / 1.35122;
+                V VT = get(L, self, K_VT), RT = get(L, get(L, Gt, K_ROOM), K_T);
+                double tz = num(L, Gt, K_TILESIZE), ts = num(L, Gt, K_TILESCALE);
+                setN(L, tv, K_MX, ((0.5 + 0.5 * a * cos(angle)) * num(L, VT, K_W) + num(L, VT, K_X) + num(L, RT, K_X)) * tz * ts);
+                setN(L, tv, K_MY, ((0.5 + 0.5 * a * sin(angle)) * num(L, VT, K_H) + num(L, VT, K_Y) + num(L, RT, K_Y)) * tz * ts);
+                setN(L, tv, K_AMT, a * (0.5 + cos(angle)) * tiltFactor);
+            }
+        }
+    }
+
+    { V c = child(L, self, K_PARTICLES); if (truthy(c)) drawObj(L, c); }
+    { V c = child(L, self, K_PRICE); if (truthy(c)) drawObj(L, c); }
+    {
+        V bb = child(L, self, K_BUY_BUTTON);
+        if (truthy(bb)) {
+            if (truthy(get(L, self, K_HIGHLIGHTED))) {
+                set(L, get(L, bb, K_STATES), K_VISIBLE, boolV(true));
+                drawObj(L, child(L, self, K_BUY_BUTTON));
+                V bu = child(L, self, K_BUY_AND_USE_BUTTON);
+                if (truthy(bu)) drawObj(L, bu);
+            } else {
+                set(L, get(L, bb, K_STATES), K_VISIBLE, boolV(false));
+            }
+        }
+    }
+    { V c = child(L, self, K_USE_BUTTON); if (truthy(c) && truthy(get(L, self, K_HIGHLIGHTED))) drawObj(L, c); }
+
+    V spriteFacing = get(L, self, K_SPRITE_FACING);
+    if (truthy(get(L, self, K_VORTEX))) {
+        if (isStr(get(L, self, K_FACING), K_BACK)) {
+            dsh(L, child(L, self, K_BACK), K_VORTEX);
+        } else {
+            dsh(L, child(L, self, K_CENTER), K_VORTEX);
+            V fr = child(L, self, K_FRONT_STR);
+            if (truthy(fr)) dsh(L, fr, K_VORTEX);
+        }
+        gfx_setShader(NULL);
+    } else if (isStr(spriteFacing, K_FRONT_STR)) {
+        V ability = get(L, self, K_ABILITY);
+        V center = get(L, get(L, self, K_CONFIG), K_CENTER);
+        #define DISCOVERED (truthy(get(L, get(L, get(L, self, K_CONFIG), K_CENTER), K_DISCOVERED)) || \
+                            truthy(get(L, self, K_BYPASS_DISCOVERY_CENTER)))
+        #define NOT_STONE (!isStr(get(L, get(L, self, K_ABILITY), K_EFFECT), K_STONE_CARD))
+        #define EDITION_HAS(k) (truthy(get(L, self, K_EDITION)) && truthy(get(L, get(L, self, K_EDITION), k)))
+        #define NEGATIVE (EDITION_HAS(K_NEGATIVE) || (isStr(get(L, get(L, self, K_ABILITY), K_NAME), K_ANTIMATTER) && DISCOVERED))
+        // centre and front, with send_to_shader
+        #define BOTH(shader) do { \
+            dsh(L, child(L, self, K_CENTER), shader, nilV(), sts(L, self)); \
+            if (truthy(child(L, self, K_FRONT_STR)) && NOT_STONE) dsh(L, child(L, self, K_FRONT_STR), shader, nilV(), sts(L, self)); \
+        } while (0)
+        if (NEGATIVE) {
+            BOTH(K_NEGATIVE_STR);
+        } else if (!truthy(get(L, self, K_GREYED))) {
+            dsh(L, child(L, self, K_CENTER), K_DISSOLVE_SHADER);
+            if (truthy(child(L, self, K_FRONT_STR)) && NOT_STONE) dsh(L, child(L, self, K_FRONT_STR), K_DISSOLVE_SHADER);
+        }
+
+        center = get(L, get(L, self, K_CONFIG), K_CENTER);
+        ability = get(L, self, K_ABILITY);
+        if (!truthy(get(L, center, K_DISCOVERED)) &&
+            (truthy(get(L, ability, K_CONSUMEABLE)) || truthy(get(L, center, K_UNLOCKED))) &&
+            !truthy(get(L, center, K_DEMO)) && !truthy(get(L, self, K_BYPASS_DISCOVERY_CENTER))) {
+            V set_ = get(L, ability, K_SET);
+            V shared = (isStr(set_, K_EDITION_STR) || isStr(set_, K_JOKER)) ? get(L, Gt, K_SHARED_UNDISCOVERED_JOKER)
+                                                                          : get(L, Gt, K_SHARED_UNDISCOVERED_TAROT);
+            if (!truthy(shared)) shared = get(L, Gt, K_SHARED_UNDISCOVERED_TAROT);
+            double real = num(L, get(L, Gt, K_TIMERS), K_REAL);
+            double scaleMod = -0.05 + 0.05 * sin(1.8 * real);
+            double rotateMod = 0.03 * sin(1.219 * real);
+            set(L, get(L, shared, K_ROLE), K_ROLE_DRAW_MAJOR, self);
+            dsh(L, shared, K_DISSOLVE_SHADER, nilV(), nilV(), nilV(), child(L, self, K_CENTER), numV(scaleMod), numV(rotateMod));
+        }
+
+        if (isStr(get(L, get(L, self, K_ABILITY), K_NAME), K_INVISIBLE_JOKER) && DISCOVERED)
+            dsh(L, child(L, self, K_CENTER), K_VOUCHER, nilV(), sts(L, self));
+
+        ability = get(L, self, K_ABILITY);
+        center = get(L, get(L, self, K_CONFIG), K_CENTER);
+        V set_ = get(L, ability, K_SET);
+        V stickerRun = get(L, self, K_STICKER_RUN);
+        bool extras = truthy(get(L, self, K_EDITION)) || truthy(get(L, self, K_SEAL)) ||
+                      truthy(get(L, ability, K_ETERNAL)) || truthy(get(L, ability, K_RENTAL)) ||
+                      truthy(get(L, ability, K_PERISHABLE)) || truthy(get(L, self, K_STICKER)) ||
+                      ((truthy(stickerRun) && !isStr(stickerRun, K_NONE)) &&
+                       truthy(get(L, get(L, Gt, K_SETTINGS), K_RUN_STAKE_STICKERS))) ||
+                      isStr(set_, K_SPECTRAL) || truthy(get(L, self, K_DEBUFF)) || truthy(get(L, self, K_GREYED)) ||
+                      isStr(get(L, ability, K_NAME), K_THE_SOUL) || isStr(set_, K_VOUCHER_SET) ||
+                      isStr(set_, K_BOOSTER_SET) || truthy(get(L, center, K_SOUL_POS)) || truthy(get(L, center, K_DEMO));
+        if (extras) {
+            if ((isStr(get(L, get(L, self, K_ABILITY), K_SET), K_VOUCHER_SET) ||
+                 truthy(get(L, get(L, get(L, self, K_CONFIG), K_CENTER), K_DEMO))) &&
+                (!isStr(get(L, get(L, self, K_ABILITY), K_NAME), K_ANTIMATTER) || !DISCOVERED))
+                dsh(L, child(L, self, K_CENTER), K_VOUCHER, nilV(), sts(L, self));
+            {
+                V st = get(L, get(L, self, K_ABILITY), K_SET);
+                if (isStr(st, K_BOOSTER_SET) || isStr(st, K_SPECTRAL))
+                    dsh(L, child(L, self, K_CENTER), K_BOOSTER, nilV(), sts(L, self));
+            }
+            if (EDITION_HAS(K_HOLO)) BOTH(K_HOLO);
+            if (EDITION_HAS(K_FOIL)) BOTH(K_FOIL);
+            if (EDITION_HAS(K_POLYCHROME)) BOTH(K_POLYCHROME);
+            if (NEGATIVE) dsh(L, child(L, self, K_CENTER), K_NEGATIVE_SHINE, nilV(), sts(L, self));
+            {
+                V seal = get(L, self, K_SEAL);
+                if (truthy(seal)) {
+                    V ss = getAny(L, get(L, Gt, K_SHARED_SEALS), seal);
+                    set(L, get(L, ss, K_ROLE), K_ROLE_DRAW_MAJOR, self);
+                    dsh(L, ss, K_DISSOLVE_SHADER, nilV(), nilV(), nilV(), child(L, self, K_CENTER));
+                    if (isStr(get(L, self, K_SEAL), K_GOLD)) {
+                        V ss2 = getAny(L, get(L, Gt, K_SHARED_SEALS), get(L, self, K_SEAL));
+                        dsh(L, ss2, K_VOUCHER, nilV(), sts(L, self), nilV(), child(L, self, K_CENTER));
+                    }
+                }
+            }
+            static const int stickerFlags[3][2] = {{K_ETERNAL, K_SHARED_STICKER_ETERNAL},
+                                                   {K_PERISHABLE, K_SHARED_STICKER_PERISHABLE},
+                                                   {K_RENTAL, K_SHARED_STICKER_RENTAL}};
+            for (int i = 0; i < 3; ++i) {
+                if (!truthy(get(L, get(L, self, K_ABILITY), stickerFlags[i][0]))) continue;
+                V sp = get(L, Gt, stickerFlags[i][1]);
+                set(L, get(L, sp, K_ROLE), K_ROLE_DRAW_MAJOR, self);
+                dsh(L, sp, K_DISSOLVE_SHADER, nilV(), nilV(), nilV(), child(L, self, K_CENTER));
+                dsh(L, get(L, Gt, stickerFlags[i][1]), K_VOUCHER, nilV(), sts(L, self), nilV(), child(L, self, K_CENTER));
+            }
+            {
+                V sticker = get(L, self, K_STICKER);
+                V stickers = get(L, Gt, K_SHARED_STICKERS);
+                V which = nilV();
+                if (truthy(sticker) && truthy(getAny(L, stickers, sticker))) {
+                    which = sticker;
+                } else {
+                    V sr = get(L, self, K_STICKER_RUN);
+                    if ((truthy(sr) && truthy(getAny(L, stickers, sr))) &&
+                        truthy(get(L, get(L, Gt, K_SETTINGS), K_RUN_STAKE_STICKERS)))
+                        which = sr;
+                }
+                if (truthy(which)) {
+                    V sp = getAny(L, get(L, Gt, K_SHARED_STICKERS), which);
+                    set(L, get(L, sp, K_ROLE), K_ROLE_DRAW_MAJOR, self);
+                    dsh(L, sp, K_DISSOLVE_SHADER, nilV(), nilV(), nilV(), child(L, self, K_CENTER));
+                    dsh(L, getAny(L, get(L, Gt, K_SHARED_STICKERS), which), K_VOUCHER, nilV(), sts(L, self), nilV(),
+                        child(L, self, K_CENTER));
+                }
+            }
+            if (isStr(get(L, get(L, self, K_ABILITY), K_NAME), K_THE_SOUL) && DISCOVERED) {
+                double R = num(L, get(L, Gt, K_TIMERS), K_REAL);
+                double scaleMod = 0.05 + 0.05 * sin(1.8 * R) +
+                                  0.07 * sin((R - floor(R)) * kPi * 14) * pow(1 - (R - floor(R)), 3.0);
+                double rotateMod = 0.1 * sin(1.219 * R) + 0.07 * sin((R) * kPi * 5) * pow(1 - (R - floor(R)), 2.0);
+                V soul = get(L, Gt, K_SHARED_SOUL);
+                set(L, get(L, soul, K_ROLE), K_ROLE_DRAW_MAJOR, self);
+                dsh(L, soul, K_DISSOLVE_SHADER, numV(0), nilV(), nilV(), child(L, self, K_CENTER), numV(scaleMod),
+                    numV(rotateMod), nilV(), numV(0.1 + 0.03 * sin(1.8 * num(L, get(L, Gt, K_TIMERS), K_REAL))), nilV(),
+                    numV(0.6));
+                dsh(L, get(L, Gt, K_SHARED_SOUL), K_DISSOLVE_SHADER, nilV(), nilV(), nilV(), child(L, self, K_CENTER),
+                    numV(scaleMod), numV(rotateMod));
+            }
+            if (truthy(get(L, get(L, get(L, self, K_CONFIG), K_CENTER), K_SOUL_POS)) && DISCOVERED) {
+                double R = num(L, get(L, Gt, K_TIMERS), K_REAL);
+                double scaleMod = 0.07 + 0.02 * sin(1.8 * R) +
+                                  0.00 * sin((R - floor(R)) * kPi * 14) * pow(1 - (R - floor(R)), 3.0);
+                double rotateMod = 0.05 * sin(1.219 * R) + 0.00 * sin((R) * kPi * 5) * pow(1 - (R - floor(R)), 2.0);
+                if (isStr(get(L, get(L, self, K_ABILITY), K_NAME), K_HOLOGRAM_NAME)) {
+                    setN(L, self, K_HOVER_TILT, num(L, self, K_HOVER_TILT) * 1.5);
+                    dsh(L, child(L, self, K_FLOATING_SPRITE), K_HOLOGRAM, nilV(), sts(L, self), nilV(),
+                        child(L, self, K_CENTER), numV(2 * scaleMod), numV(2 * rotateMod));
+                    setN(L, self, K_HOVER_TILT, num(L, self, K_HOVER_TILT) / 1.5);
+                } else {
+                    dsh(L, child(L, self, K_FLOATING_SPRITE), K_DISSOLVE_SHADER, numV(0), nilV(), nilV(),
+                        child(L, self, K_CENTER), numV(scaleMod), numV(rotateMod), nilV(),
+                        numV(0.1 + 0.03 * sin(1.8 * num(L, get(L, Gt, K_TIMERS), K_REAL))), nilV(), numV(0.6));
+                    dsh(L, child(L, self, K_FLOATING_SPRITE), K_DISSOLVE_SHADER, nilV(), nilV(), nilV(),
+                        child(L, self, K_CENTER), numV(scaleMod), numV(rotateMod));
+                }
+            }
+            if (truthy(get(L, self, K_DEBUFF))) BOTH(K_DEBUFF);
+            if (truthy(get(L, self, K_GREYED))) BOTH(K_PLAYED);
+        }
+        #undef BOTH
+        #undef NEGATIVE
+        #undef EDITION_HAS
+        #undef NOT_STONE
+        #undef DISCOVERED
+    } else if (isStr(spriteFacing, K_BACK)) {
+        V overlay = get(L, get(L, Gt, K_C), K_WHITE);
+        V area = get(L, self, K_AREA);
+        if (truthy(area) && isStr(get(L, get(L, area, K_CONFIG), K_TYPE), K_DECK) && num(L, self, K_RANK) > 3) {
+            V bo = tableField(L, self, K_BACK_OVERLAY);
+            for (int i = 1; i <= 3; ++i) {
+                V cards = get(L, get(L, self, K_AREA), K_CARDS);
+                double n = ttistable(&cards) ? (double)luaH_getn(hvalue(&cards)) : toNum(L, nilV(), K_CARDS);
+                double d = n - num(L, self, K_RANK);
+                setI(L, bo, i, numV(0.5 + (d - floor(d / 7) * 7) / 50));
+            }
+            setI(L, bo, 4, numV(1));
+            overlay = get(L, self, K_BACK_OVERLAY);
+        }
+        area = get(L, self, K_AREA);
+        if (truthy(area) && isStr(get(L, get(L, area, K_CONFIG), K_TYPE), K_DECK)) {
+            drawObj(L, child(L, self, K_BACK), &overlay);
+        } else {
+            dsh(L, child(L, self, K_BACK), K_DISSOLVE_SHADER);
+        }
+        V sticker = get(L, self, K_STICKER);
+        if (truthy(sticker) && truthy(getAny(L, get(L, Gt, K_SHARED_STICKERS), sticker))) {
+            V sp = getAny(L, get(L, Gt, K_SHARED_STICKERS), sticker);
+            set(L, get(L, sp, K_ROLE), K_ROLE_DRAW_MAJOR, self);
+            dsh(L, sp, K_DISSOLVE_SHADER, nilV(), nilV(), boolV(true), child(L, self, K_CENTER));
+            if (isStr(get(L, self, K_STICKER), K_GOLD))
+                dsh(L, getAny(L, get(L, Gt, K_SHARED_STICKERS), get(L, self, K_STICKER)), K_VOUCHER, nilV(),
+                    sts(L, self), boolV(true), child(L, self, K_CENTER));
+        }
+    }
+
+    // The other children, in pairs() order.
+    {
+        static const int skip[] = {K_FOCUSED_UI, K_FRONT_STR, K_BACK, K_SOUL_PARTS, K_CENTER, K_FLOATING_SPRITE,
+                                   K_SHADOW, K_USE_BUTTON, K_BUY_BUTTON, K_BUY_AND_USE_BUTTON, K_DEBUFF, K_PRICE,
+                                   K_PARTICLES, K_H_POPUP};
+        V ch = get(L, self, K_CHILDREN);
+        lua_checkstack(L, 4);
+        push(L, ch);
+        lua_pushnil(L);
+        while (lua_next(L, -2)) {
+            V k = *(L->top - 2), v = *(L->top - 1);
+            bool draw = true;
+            for (size_t i = 0; i < sizeof(skip) / sizeof(skip[0]); ++i)
+                if (isStr(k, skip[i])) draw = false;
+            if (draw) drawObj(L, v);   // v is on the stack meanwhile
+            L->top--;
+        }
+        L->top--;
+    }
+
+    if (rawEq(get(L, self, K_AREA), get(L, Gt, K_HAND))) {
+        V fu = child(L, self, K_FOCUSED_UI);
+        if (truthy(fu)) drawObj(L, fu);
+    }
+    drawHashN(L, self);
+    boundingRectN(L, self);
+}
+
+int w_card_draw(lua_State* L) {
+    checkState(L);
+    cardDrawN(L, arg(L, 1), arg(L, 2));
+    return 0;
+}
+
+int w_draw_shader(lua_State* L) {
+    checkState(L);
+    V a[11];
+    for (int i = 0; i < 11; ++i) a[i] = arg(L, i + 2);
+    drawShaderN(L, arg(L, 1), a);
+    return 0;
+}
+int w_draw_self(lua_State* L) {
+    checkState(L);
+    drawSelfN(L, arg(L, 1), arg(L, 2));
+    return 0;
+}
+int w_draw_from(lua_State* L) {
+    checkState(L);
+    drawFromN(L, arg(L, 1), arg(L, 2), arg(L, 3), arg(L, 4), arg(L, 5), arg(L, 6));
     return 0;
 }
 
@@ -777,7 +1783,8 @@ void initState(lua_State* L) {
         lua_rawseti(L, -2, k + 1);
     }
     S.anchorRef = luaL_ref(L, LUA_REGISTRYINDEX);
-    S.alignRef = LUA_NOREF;
+    S.alignRef = S.drawShaderRef = S.drawSelfRef = S.getPosPixelRef = LUA_NOREF;
+    S.getImageDimsRef = S.boundingRectRef = S.drawHashRef = LUA_NOREF;
     S.g = G(L);
 }
 
@@ -812,6 +1819,49 @@ int w_nativePrepDraw(lua_State* L) {
     return 1;
 }
 
+int refOf(lua_State* L, int idx, int old) {
+    if (old != LUA_NOREF) luaL_unref(L, LUA_REGISTRYINDEX, old);
+    lua_pushvalue(L, idx);
+    return luaL_ref(L, LUA_REGISTRYINDEX);
+}
+
+// love._b360_nativeSprite(draw_shader, draw_self, get_pos_pixel,
+// get_image_dims, draw_boundingrect), the game's: a table of the native
+// draw_shader, draw_self and draw_from.
+int w_nativeSprite(lua_State* L) {
+    for (int i = 1; i <= 5; ++i) luaL_checktype(L, i, LUA_TFUNCTION);
+    initState(L);
+    S.drawShaderRef = refOf(L, 1, S.drawShaderRef);
+    S.drawSelfRef = refOf(L, 2, S.drawSelfRef);
+    S.getPosPixelRef = refOf(L, 3, S.getPosPixelRef);
+    S.getImageDimsRef = refOf(L, 4, S.getImageDimsRef);
+    S.boundingRectRef = refOf(L, 5, S.boundingRectRef);
+    lua_newtable(L);
+    lua_pushcfunction(L, w_draw_shader);
+    lua_setfield(L, -2, "draw_shader");
+    lua_pushcfunction(L, w_draw_self);
+    lua_setfield(L, -2, "draw_self");
+    lua_pushcfunction(L, w_draw_from);
+    lua_setfield(L, -2, "draw_from");
+    return 1;
+}
+
+// love._b360_nativeCardDraw(): the native Card:draw.
+int w_nativeCardDraw(lua_State* L) {
+    initState(L);
+    lua_pushcfunction(L, w_card_draw);
+    return 1;
+}
+
+// love._b360_nativeDrawHash(add_to_drawhash): the game's, done natively by
+// the native drawing while it is still the global one.
+int w_nativeDrawHash(lua_State* L) {
+    luaL_checktype(L, 1, LUA_TFUNCTION);
+    initState(L);
+    S.drawHashRef = refOf(L, 1, S.drawHashRef);
+    return 0;
+}
+
 }  // namespace
 
 void open_move(lua_State* L) {
@@ -820,6 +1870,12 @@ void open_move(lua_State* L) {
     lua_setfield(L, -2, "_b360_nativeMove");
     lua_pushcfunction(L, w_nativePrepDraw);
     lua_setfield(L, -2, "_b360_nativePrepDraw");
+    lua_pushcfunction(L, w_nativeSprite);
+    lua_setfield(L, -2, "_b360_nativeSprite");
+    lua_pushcfunction(L, w_nativeDrawHash);
+    lua_setfield(L, -2, "_b360_nativeDrawHash");
+    lua_pushcfunction(L, w_nativeCardDraw);
+    lua_setfield(L, -2, "_b360_nativeCardDraw");
     lua_pop(L, 1);
 }
 

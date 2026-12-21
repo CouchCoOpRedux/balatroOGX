@@ -115,6 +115,7 @@ return {
 | `B360_LOG_PERF = 10` | Writes frame times and memory to the log every 10 seconds | 10 on the original Xbox (in the file first start writes), off on the 360 | both |
 | `B360_DESC_SCALE = 1.2` | Size of the description text in popups, the shop and the collection (0.5 to 2; 1 is Balatro's own size) | 1.4 on the original Xbox, 1 on the 360 | both |
 | `B360_STEADY_CARDS = false` | Balatro's own card motion, which wobbles below about 25 frames a second; a number from 0.3 to 1 steadies it more or less (lower is steadier) | steadied (0.8) on the original Xbox, Balatro's own on the 360 | both |
+| `B360_NATIVE_DRAW = false` | Draws cards and sprites in Balatro's own Lua instead of the C++ copy (slower; the same picture, for checking) | C++ | both |
 | `B360_NATIVE_MOVE = false` | Moves cards, text and menus in Balatro's own Lua instead of the C++ copy (slower; the same motion, for checking) | C++ | both |
 | `B360_SOUND = false` | No sound: music, ambience and effects | on | original Xbox |
 | `B360_TEXTURE_BITS = 32` | Balatro's pictures at full colour depth instead of 16-bit (uses about 10 MB more memory, which the Xbox doesn't have to spare) | 16 | original Xbox |

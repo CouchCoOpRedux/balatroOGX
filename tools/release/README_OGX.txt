@@ -65,6 +65,7 @@ setting to use it. For example:
     B360_TEXTURE_BITS = 32,  -- full colour depth for pictures (uses more memory)
     B360_STEADY_CARDS = false, -- Balatro's own card motion
     B360_NATIVE_MOVE = false,  -- card movement in Balatro's own Lua (slower)
+    B360_NATIVE_DRAW = false,  -- card drawing in Balatro's own Lua (slower)
 
 
 What's different from the PC version

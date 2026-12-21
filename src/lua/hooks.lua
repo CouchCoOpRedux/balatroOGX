@@ -26,6 +26,8 @@ local hooks = {}
 --                             own Lua (slower; the same picture)
 --     B360_NATIVE_COLLISION = false  test the cursor against nodes in the
 --                             game's own Lua (slower; the same result)
+--     B360_NATIVE_DRAW = false   draw cards and sprites in the game's own Lua
+--                             (slower; the same picture)
 --     B360_NATIVE_MOVE = false   move cards, text and UI and place them for
 --                             drawing in the game's own Lua (slower; the
 --                             same motion)
@@ -326,11 +328,16 @@ hooks["game"] = function()
 		love.graphics._b360_textureBits(tonumber(config().B360_TEXTURE_BITS) == 32 and 32 or 16)
 	end
 	-- And the alternative sheets (the high-contrast deck and UI, the other
-	-- title logo; 1.6 MB) are only made into textures if they are drawn.
+	-- title logo; 1.6 MB) and the 48 Friends of Jimbo face-card sheets (a
+	-- game shows at most four; 2.1 MB) are only made into textures if drawn.
 	if on_ogx() and love.graphics._b360_lazyImage then
 		love.graphics._b360_lazyImage("resources/textures/1x/8BitDeck_opt2.png")
 		love.graphics._b360_lazyImage("resources/textures/1x/ui_assets_opt2.png")
 		love.graphics._b360_lazyImage("resources/textures/1x/balatro_alt.png")
+		local dir = "resources/textures/1x/collabs"
+		for _, name in ipairs(love.filesystem.getDirectoryItems(dir) or {}) do
+			if name:match("%.png$") then love.graphics._b360_lazyImage(dir .. "/" .. name) end
+		end
 	end
 	local orig_init = Game.init
 	Game.init = function(self, ...)
@@ -1324,7 +1331,32 @@ end
 -- has none; a mod might) and Moveable still has the native ones. Otherwise
 -- every class gets the game's Lua back. Called after main.lua loaded, and
 -- with mods (which change methods later), the game's Lua stays.
+local function check_native_sprite(with_mods)
+	if not native_sprite then return end
+	local fns, orig = native_sprite.fns, native_sprite.orig
+	local why = with_mods and "mods loaded" or nil
+	for name, f in pairs(fns) do
+		if Sprite[name] ~= f then why = "Sprite." .. name .. " was replaced" end
+	end
+	if not why then return end
+	print("[b360] sprite drawing: the game's own (" .. why .. ")")
+	for _, v in pairs(_G) do
+		if type(v) == "table" and rawget(v, "__index") == v then
+			for name, f in pairs(fns) do
+				if rawget(v, name) == f then rawset(v, name, orig[name]) end
+			end
+		end
+	end
+	native_sprite = nil
+end
+
 function check_native_move(with_mods)
+	check_native_sprite(with_mods)
+	if native_card_draw and (with_mods or Card.draw ~= native_card_draw.f) then
+		print("[b360] card drawing: the game's own (" .. (with_mods and "mods loaded" or "Card.draw was replaced") .. ")")
+		if Card.draw == native_card_draw.f then Card.draw = native_card_draw.orig end
+		native_card_draw = nil
+	end
 	if not native_move then return end
 	local fns, orig = native_move.fns, native_move.orig
 	local why = with_mods and "mods loaded" or nil
@@ -1388,6 +1420,60 @@ hooks["engine/moveable"] = function()
 	install_native_move(kmax)
 end
 
+-- Sprite:draw_shader, draw_self and draw_from (engine/sprite.lua): every
+-- card layer, shadow, seal and sticker is drawn through them, a dozen shader
+-- values sent before each. love._b360_nativeSprite (l_move.cpp) does the same
+-- in C++ (same values, same calls, same order) for the sprite.lua it was
+-- written from, with Node:draw_boundingrect and add_to_drawhash, which they
+-- call. A custom shader's draw, the vortex and AnimatedSprite's own methods
+-- still go to the game's Lua. B360_NATIVE_DRAW = false keeps it all in Lua.
+local SPRITE_FNV, BOUNDINGRECT_FNV, DRAWHASH_FNV = 1607136032, 3614612596, 41260061
+local native_sprite
+hooks["engine/sprite"] = function()
+	local native = love._b360_nativeSprite
+	if not native or config().B360_NATIVE_DRAW == false or type(Sprite) ~= "table" or type(Node) ~= "table"
+		or type(bit) ~= "table" then
+		return
+	end
+	local source = game_source("engine/sprite.lua")
+	local node = game_source("engine/node.lua") or ""
+	local a = node:find("function Node:draw_boundingrect()", 1, true)
+	local z = a and node:find("function Node:", a + 10, true)
+	if not source or fnv1a(source) ~= SPRITE_FNV or not z or fnv1a(node:sub(a, z - 1)) ~= BOUNDINGRECT_FNV then
+		print("[b360] sprite drawing: the game's own (engine/sprite.lua isn't the one this runtime knows)")
+		return
+	end
+	local fns = native(Sprite.draw_shader, Sprite.draw_self, Sprite.get_pos_pixel, Sprite.get_image_dims,
+		Node.draw_boundingrect)
+	local orig = {}
+	for name, f in pairs(fns) do
+		orig[name] = Sprite[name]
+		Sprite[name] = f
+	end
+	native_sprite = {fns = fns, orig = orig}
+	print("[b360] sprite drawing: native")
+end
+
+-- Card:draw (card.lua): which of a card's layers, editions, seals and
+-- stickers to draw, in C++ for the one it was written from; each layer goes
+-- through draw_shader as before. B360_NATIVE_DRAW = false keeps the game's.
+local CARD_DRAW_FNV = 751175959
+local native_card_draw
+hooks["card"] = function()
+	local native = love._b360_nativeCardDraw
+	if not native or config().B360_NATIVE_DRAW == false or type(Card) ~= "table" or type(bit) ~= "table" then return end
+	local src = game_source("card.lua") or ""
+	local a = src:find("function Card:draw(layer)", 1, true)
+	local z = a and src:find("function Card:release(", a, true)
+	if not z or fnv1a(src:sub(a, z - 1)) ~= CARD_DRAW_FNV then
+		print("[b360] card drawing: the game's own (card.lua isn't the one this runtime knows)")
+		return
+	end
+	native_card_draw = {f = native(), orig = Card.draw}
+	Card.draw = native_card_draw.f
+	print("[b360] card drawing: native")
+end
+
 -- prep_draw (functions/misc_functions.lua: the transform for drawing each
 -- card, text and UI element) in C++ (l_move.cpp), for the one it was written
 -- from. B360_NATIVE_MOVE = false keeps the game's.
@@ -1406,6 +1492,11 @@ hooks["functions/misc_functions"] = function()
 	end
 	prep_draw = native()
 	print("[b360] prep_draw: native")
+	a = misc:find("function add_to_drawhash(obj)", 1, true)
+	z = a and misc:find("function mix_colours(", a, true)
+	if love._b360_nativeDrawHash and a and z and fnv1a(misc:sub(a, z - 1)) == DRAWHASH_FNV then
+		love._b360_nativeDrawHash(add_to_drawhash)
+	end
 end
 
 -- Wrap require so hooks run once their module has loaded.

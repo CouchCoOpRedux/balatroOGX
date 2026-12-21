@@ -367,7 +367,37 @@ every card, text and UI element each frame:
   valgrind over the replay's first 1000 frames, 20% fewer instructions
   overall (25.9 G to 20.7 G).
 
-Not redone yet: the first port's GPU-coloured background.
+Stage 9: native card drawing (also `l_move.cpp`). Card:draw (which of a
+card's layers, editions, seals and stickers to draw) and Sprite's
+draw_shader, draw_self and draw_from (each layer: a dozen shader values,
+the transform, the quad), with Node:draw_boundingrect and add_to_drawhash
+that they call:
+
+- Same rules as stage 8: FNV-1a checks of engine/sprite.lua, Card:draw,
+  Node:draw_boundingrect and add_to_drawhash; mods or a replaced method
+  keep the game's Lua; `B360_NATIVE_DRAW = false` keeps it too. A custom
+  shader's draw (`draw_steps`), the vortex, AnimatedSprite's own methods and
+  every other object a card draws (buttons, price tags, particles, popups)
+  still go through their own Lua. The shader sends, setShader, setColor,
+  draw and pop call the same C++ as the Lua functions.
+- Checked with a hash of everything drawn each frame (`B360_DRAW_HASH=1` on
+  the null renderer: vertices, textures, every shader value at each draw,
+  blend modes, targets, scissors), compared between native and the game's
+  Lua by `tools/ogx/drawcheck.sh` on the replay and on a coverage run
+  (`tests/ogx/drawcheck/coverage_config.lua`: every edition, seals, glass
+  and stone, stickers, Hologram, Caino, The Soul, a debuffed card), 10,000
+  frames, identical on both the host and `ogx-sim` builds. Both replays
+  still match.
+- Valgrind, 2500 frames of the coverage run: 6.9% fewer instructions overall
+  (60.8 G to 56.6 G); drawing cards costs about half what it did.
+
+Memory: the 48 Friends of Jimbo face-card sheets (`collabs/`) are now made
+into textures only when drawn, like the high-contrast sheets: 2.1 MB more
+free (textures after loading 8.9 MB instead of 11.0).
+
+Not redone yet: the first port's GPU-coloured background. The largest
+remaining Lua cost in drawing is the UI (UIElement:draw_self and text),
+then the per-frame update.
 
 ## Testing without a console
 
