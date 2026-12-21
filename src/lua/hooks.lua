@@ -119,15 +119,43 @@ local function apply_frame_rate(cfg)
 	if not ok then print("b360_config.lua: B360_FPS: " .. tostring(err)) end
 end
 
+-- The [perf] log's split of draw time (B360_LOG_PERF): time in the
+-- outermost Card:draw and UIBox:draw calls (wrapped after main.lua loaded,
+-- install_perf_split), everything else the game draws, and the renderer's
+-- own report.
+local perf_split = {on = false, cards = 0, ui = 0, depth = 0}
+local function install_perf_split()
+	if not perf_split.on then return end
+	local timer = love.timer
+	local function wrap(class, key)
+		local f = class and class.draw
+		if type(f) ~= "function" then return end
+		class.draw = function(...)
+			if perf_split.depth > 0 then return f(...) end
+			perf_split.depth = 1
+			local t = timer.getTime()
+			f(...)
+			perf_split[key] = perf_split[key] + timer.getTime() - t
+			perf_split.depth = 0
+		end
+	end
+	wrap(Card, "cards")
+	wrap(UIBox, "ui")
+end
+
 -- Optional performance overlay / logging, for testing on hardware.
 local function install_perf_tools(cfg)
 	local log_perf = cfg.B360_LOG_PERF or cfg.B360_PROFILE or cfg.B360_LOG_MEMORY
 	if cfg.B360_PROFILE and love.graphics._b360_startProfiler then
 		love.graphics._b360_startProfiler(1, type(cfg.B360_PROFILE) == "number" and cfg.B360_PROFILE or 30)
 	end
-	if cfg.B360_GPU_PROFILE and love.graphics._b360_gpuProfile then
-		love.graphics._b360_gpuProfile(type(cfg.B360_GPU_PROFILE) == "number" and cfg.B360_GPU_PROFILE or 10)
+	-- (On in this measurement build whenever the [perf] log is.)
+	local gpu_profile = cfg.B360_GPU_PROFILE
+	if gpu_profile == nil and log_perf and on_ogx() then gpu_profile = 10 end
+	if gpu_profile and love.graphics._b360_gpuProfile then
+		love.graphics._b360_gpuProfile(type(gpu_profile) == "number" and gpu_profile or 10)
 	end
+	perf_split.on = log_perf and true or false
 	local window = type(cfg.B360_LOG_PERF) == "number" and cfg.B360_LOG_PERF or 10
 	if not (cfg.B360_SHOW_FPS or log_perf) then return end
 	local graphics = love.graphics
@@ -178,6 +206,14 @@ local function install_perf_tools(cfg)
 					worst, collectgarbage("count") / 1024, mb and string.format(", %.0f MB free", mb) or ""))
 				print(string.format("[perf]   per frame: update %.1f ms, draw %.1f ms, present %.1f ms, %d draw calls, %d vertices",
 					upd * 1000 / frames, drw * 1000 / frames, pres * 1000 / frames, calls / frames, verts / frames))
+				if perf_split.on then
+					local c, u = perf_split.cards * 1000 / frames, perf_split.ui * 1000 / frames
+					print(string.format("[perf]   draw split: cards %.1f ms, UI boxes %.1f ms, the rest %.1f ms",
+						c, u, drw * 1000 / frames - c - u))
+					perf_split.cards, perf_split.ui = 0, 0
+					local r = graphics._b360_rendererReport and graphics._b360_rendererReport(frames)
+					if r then print("[perf]   " .. r) end
+				end
 				if cfg.B360_LOG_MEMORY and graphics._b360_memory then
 					local m, M = graphics._b360_memory(), 1048576
 					print(string.format("[mem] %s Lua %.1f (slabs %.1f), C heap %.1f (held %.1f), images %.1f, canvases %.1f of %.1f, sounds %.1f, music %.1f",
@@ -1280,6 +1316,7 @@ function love._b360_postmain()
 	reuse_canvases_on_resize()
 	apply_frame_rate(cfg)
 	install_perf_tools(cfg)
+	install_perf_split()
 	install_shader_hooks(cfg)
 	apply_stick_config(cfg)
 end

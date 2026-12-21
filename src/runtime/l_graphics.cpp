@@ -2413,6 +2413,16 @@ int w_gpuProfile(lua_State* L) {
     return 1;
 }
 
+// Extension: love.graphics._b360_rendererReport(frames): where the
+// renderer's time went since the last call (a line for the [perf] log), or
+// nil if the renderer doesn't keep count.
+int w_rendererReport(lua_State* L) {
+    char buf[768];
+    if (!g_dev->perfReport(buf, sizeof buf, (int)luaL_optinteger(L, 1, 1))) return 0;
+    lua_pushstring(L, buf);
+    return 1;
+}
+
 // Extension: vblanks per frame (1 or 2), recent CPU ms per frame.
 int w_getFrameInfo(lua_State* L) {
     lua_pushinteger(L, g_pacer.interval());
@@ -2508,7 +2518,7 @@ const luaL_Reg kFuncs[] = {
     {"getImageFormats", w_trueTable}, {"getTextureTypes", w_trueTable}, {"captureScreenshot", w_none},
     {"_b360_setSafeArea", w_setSafeArea}, {"_b360_setFrameRate", w_setFrameRate},
     {"_b360_getFrameInfo", w_getFrameInfo}, {"_b360_startProfiler", w_startProfiler},
-    {"_b360_gpuProfile", w_gpuProfile}, {"_b360_setHalfResolution", w_setHalfResolution},
+    {"_b360_gpuProfile", w_gpuProfile}, {"_b360_rendererReport", w_rendererReport}, {"_b360_setHalfResolution", w_setHalfResolution},
     {"_b360_setInterpolation", w_setInterpolation}, {"_b360_allowScreenshots", w_allowScreenshots},
     {"_b360_newParticleList", w_newParticleList}, {"_b360_particlesAdopt", w_particlesAdopt},
     {"_b360_particlesMove", w_particlesMove}, {"_b360_particlesDraw", w_particlesDraw},

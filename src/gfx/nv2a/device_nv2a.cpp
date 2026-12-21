@@ -394,6 +394,16 @@ public:
           fieldMax(0), fieldHalf(0), fieldFps(0), fieldLoop(0), flameFps(0), flameMax(0) {
         for (uint32_t i = 0; i < kExtraBuffers; ++i) extraUsed[i] = false;
         lastFieldFrame[0] = lastFieldFrame[1] = -1;
+        profKind = 0;
+        for (int k = 0; k < PROF_KINDS; ++k) {
+            profDraw[k] = gpuDraw[k] = 0;
+            profDraws[k] = gpuDraws[k] = 0;
+            profShown[k] = false;
+        }
+        profWait = profEnd = 0;
+        profWaits = 0;
+        gpuEvery = gpuNext = 0;
+        gpuThisFrame = false;
     }
 
     virtual bool init(int width, int height) {
@@ -636,7 +646,58 @@ public:
     }
 
     // ---------------------------------------------------------------- draw
+    // Timing for the [perf] log (perfReport) and the one-frame GPU profile
+    // (setGpuProfile): the renderer's time per kind of draw, its waits for
+    // the GPU, and on a profiled frame each draw run to completion alone.
+    enum { PROF_NOSHADER = NvShader::KIND_COUNT, PROF_SHADOW, PROF_KINDS };
     virtual void drawTriangles(const Vertex* verts, int count, Texture* tex, Shader* shader, BlendMode bm) {
+        NvShader* s = (NvShader*)shader;
+        profKind = s ? (int)s->kind : PROF_NOSHADER;
+        bool gpuFrame = gpuEvery > 0 && gpuThisFrame;
+        if (gpuFrame) waitIdleUntimed();
+        double t0 = plat::getTime();
+        drawTrianglesImpl(verts, count, tex, shader, bm);
+        int k = (s && profKind != PROF_SHADOW) ? (int)s->kind : profKind;   // kind known after the first draw
+        double t1 = plat::getTime();
+        profDraw[k] += t1 - t0;
+        ++profDraws[k];
+        if (gpuFrame) {
+            waitIdleUntimed();
+            gpuDraw[k] += plat::getTime() - t0;
+            ++gpuDraws[k];
+        }
+    }
+    virtual bool setGpuProfile(double seconds) {
+        gpuEvery = seconds;
+        gpuNext = plat::getTime() + 3;
+        return true;
+    }
+    virtual bool perfReport(char* buf, int size, int frames) {
+        if (frames < 1) frames = 1;
+        double total = 0;
+        for (int k = 0; k < PROF_KINDS; ++k) total += profDraw[k];
+        int n = snprintf(buf, size, "renderer %.1f ms in draws (", total * 1000 / frames);
+        bool first = true;
+        for (int pass = 0; pass < PROF_KINDS; ++pass) {   // largest first
+            int best = -1;
+            for (int k = 0; k < PROF_KINDS; ++k)
+                if (profDraws[k] && !profShown[k] && (best < 0 || profDraw[k] > profDraw[best])) best = k;
+            if (best < 0 || n >= size) break;
+            profShown[best] = true;
+            n += snprintf(buf + n, size - n, "%s%s %.1f ms/%d", first ? "" : ", ", profName(best),
+                          profDraw[best] * 1000 / frames, (profDraws[best] + frames / 2) / frames);
+            first = false;
+        }
+        if (n < size)
+            snprintf(buf + n, size - n, "), waits for the GPU %.1f ms (%d), end of frame %.1f ms",
+                     profWait * 1000 / frames, (profWaits + frames / 2) / frames, profEnd * 1000 / frames);
+        for (int k = 0; k < PROF_KINDS; ++k) profDraw[k] = 0, profDraws[k] = 0, profShown[k] = false;
+        profWait = profEnd = 0;
+        profWaits = 0;
+        return true;
+    }
+
+    void drawTrianglesImpl(const Vertex* verts, int count, Texture* tex, Shader* shader, BlendMode bm) {
         if (count < 3 || scissorEmpty()) return;
         if (!applyTarget()) return;
         NvTexture* t = (NvTexture*)tex;
@@ -657,6 +718,7 @@ public:
             fade = d > 0.01f ? 1.0f - d : 1.0f;
             if (fade <= 0.001f) return;
             if (s->get("shadow", 0, 0.0f) != 0.0f) {
+                profKind = PROF_SHADOW;
                 drawPlain(verts, count, t, bm, packArgb(0, 0, 0, 0.3f * fade), COMB_MODULATE);
                 return;
             }
@@ -711,10 +773,17 @@ public:
     }
 
     virtual void present() {
+        double t0 = plat::getTime();
         if (targetApplied && applied && applied->renderable) flushTarget();
         while (pb_finished()) {
         }
         pb_reset();
+        if (gpuThisFrame) logGpuFrame();
+        gpuThisFrame = false;
+        if (gpuEvery > 0 && t0 >= gpuNext) {
+            gpuThisFrame = true;
+            gpuNext = t0 + gpuEvery;
+        }
         frameDwords = 0;
         ++frameNo;
         // pb_finished() points drawing at the next back buffer.
@@ -722,6 +791,34 @@ public:
         targetApplied = true;
         reapplyAfterTarget();
         collectGarbage();
+        profEnd += plat::getTime() - t0;
+    }
+
+    const char* profName(int k) const {
+        if (k == PROF_NOSHADER) return "no shader";
+        if (k == PROF_SHADOW) return "shadows";
+        return kKindNames[k];
+    }
+    void logGpuFrame() {
+        double total = 0;
+        for (int k = 0; k < PROF_KINDS; ++k) total += gpuDraw[k];
+        char buf[640];
+        int n = snprintf(buf, sizeof buf, "[gpu] one frame, each draw run alone: %.1f ms (", total * 1000);
+        bool shown[PROF_KINDS] = {false};
+        bool first = true;
+        for (int pass = 0; pass < PROF_KINDS; ++pass) {
+            int best = -1;
+            for (int k = 0; k < PROF_KINDS; ++k)
+                if (gpuDraws[k] && !shown[k] && (best < 0 || gpuDraw[k] > gpuDraw[best])) best = k;
+            if (best < 0 || n >= (int)sizeof buf) break;
+            shown[best] = true;
+            n += snprintf(buf + n, sizeof buf - n, "%s%s %.1f ms/%d", first ? "" : ", ", profName(best),
+                          gpuDraw[best] * 1000, gpuDraws[best]);
+            first = false;
+        }
+        if (n < (int)sizeof buf) snprintf(buf + n, sizeof buf - n, ")");
+        plat::log("%s", buf);
+        for (int k = 0; k < PROF_KINDS; ++k) gpuDraw[k] = 0, gpuDraws[k] = 0;
     }
 
     virtual const char* rendererName() const { return "NV2A (pbkit)"; }
@@ -757,6 +854,17 @@ private:
     uint32_t c1;
     bool c1Valid;
     u32 frameNo;
+    // perfReport / setGpuProfile
+    int profKind;
+    double profDraw[PROF_KINDS];
+    int profDraws[PROF_KINDS];
+    bool profShown[PROF_KINDS];
+    double profWait, profEnd;
+    int profWaits;
+    double gpuEvery, gpuNext;
+    bool gpuThisFrame;
+    double gpuDraw[PROF_KINDS];
+    int gpuDraws[PROF_KINDS];
 
     // Small textures made on the CPU each frame (colourings of the
     // background's field, flames, edition patterns), reused once the GPU
@@ -813,7 +921,10 @@ private:
     // first if a frame is about to outgrow it.
     uint32_t* begin(uint32_t n) {
         if (frameDwords + n > kPushBufferBudget) {
+            double t0 = plat::getTime();
             pb_reset();
+            profWait += plat::getTime() - t0;
+            ++profWaits;
             frameDwords = 0;
         }
         frameDwords += n;
@@ -822,6 +933,13 @@ private:
     void end(uint32_t* p) { pb_end(p); }
 
     void waitIdle() {
+        double t0 = plat::getTime();
+        while (pb_busy()) {
+        }
+        profWait += plat::getTime() - t0;
+        ++profWaits;
+    }
+    void waitIdleUntimed() {
         while (pb_busy()) {
         }
     }

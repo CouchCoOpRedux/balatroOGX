@@ -395,6 +395,18 @@ Memory: the 48 Friends of Jimbo face-card sheets (`collabs/`) are now made
 into textures only when drawn, like the high-contrast sheets: 2.1 MB more
 free (textures after loading 8.9 MB instead of 11.0).
 
+Measuring (stage 9b): with the [perf] log on, each window also has
+- `draw split`: time in the outermost Card:draw and UIBox:draw calls (their
+  Lua, the C++ they run and any renderer work flushed meanwhile), and the
+  rest of the game's draw;
+- `renderer`: the NV2A renderer's own CPU time per kind of draw (no shader,
+  dissolve, CRT, background swirl, flames, editions, shadows...) with draws
+  per frame, its waits for the GPU (texture updates, freeing, a full push
+  buffer) and the end-of-frame wait in present();
+- and every 10 s (`B360_GPU_PROFILE`, on by default with the [perf] log on
+  the Xbox for now) a `[gpu]` line: one frame with each draw run to
+  completion alone, so each kind's GPU cost. That frame is slower.
+
 Not redone yet: the first port's GPU-coloured background. The largest
 remaining Lua cost in drawing is the UI (UIElement:draw_self and text),
 then the per-frame update.

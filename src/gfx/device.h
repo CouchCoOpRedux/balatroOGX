@@ -172,6 +172,15 @@ public:
     // Log the GPU time of each draw of one frame every this many seconds
     // (0 = off), for testing on hardware. False if the backend can't.
     virtual bool setGpuProfile(double seconds) { (void)seconds; return false; }
+    // Where the renderer's own time went since the last call, per frame over
+    // `frames` frames, as one line of text for the log; false if the backend
+    // doesn't keep count.
+    virtual bool perfReport(char* buf, int size, int frames) {
+        (void)buf;
+        (void)size;
+        (void)frames;
+        return false;
+    }
 
     virtual const char* rendererName() const = 0;
     // Bytes the renderer holds for textures (its own count), or -1 if it
