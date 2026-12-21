@@ -270,6 +270,70 @@ namespace {
     X(K_SOUL_PARTS, "soul_parts") \
     X(K_H_POPUP, "h_popup") \
     X(K_DRAW_SHADER_METHOD, "draw_shader") \
+    X(K_DRAW_KEY, "DRAW") \
+    X(K_OVERLAY_TUTORIAL, "OVERLAY_TUTORIAL") \
+    X(K_ALERT, "alert") \
+    X(K_UIROOT, "UIRoot") \
+    X(K_DRAW_LAYERS, "draw_layers") \
+    X(K_DRAW_LAYER, "draw_layer") \
+    X(K_DRAW_AFTER, "draw_after") \
+    X(K_FORCE_FOCUS, "force_focus") \
+    X(K_FORCE_COLLISION, "force_collision") \
+    X(K_BUTTON_UIE, "button_UIE") \
+    X(K_BUTTON, "button") \
+    X(K_COLLIDE, "collide") \
+    X(K_CAN, "can") \
+    X(K_LAST_CLICKED, "last_clicked") \
+    X(K_IS_CURSOR_DOWN, "is_cursor_down") \
+    X(K_BUTTON_DIST, "button_dist") \
+    X(K_COLOUR, "colour") \
+    X(K_UIT, "UIT") \
+    X(K_UIT_T, "T") \
+    X(K_UIT_B, "B") \
+    X(K_UIT_C, "C") \
+    X(K_UIT_R, "R") \
+    X(K_UIT_O, "O") \
+    X(K_UIT_ROOT, "ROOT") \
+    X(K_TEXT_PARALLAX, "text_parallax") \
+    X(K_SX, "sx") \
+    X(K_SY, "sy") \
+    X(K_LANG, "lang") \
+    X(K_FONT, "font") \
+    X(K_FONTSCALE, "FONTSCALE") \
+    X(K_TEXT_OFFSET, "TEXT_OFFSET") \
+    X(K_SQUISH, "squish") \
+    X(K_VERT, "vert") \
+    X(K_TEXT_DRAWABLE, "text_drawable") \
+    X(K_UI, "UI") \
+    X(K_TEXT_INACTIVE, "TEXT_INACTIVE") \
+    X(K_SHADOW_COLOUR, "shadow_colour") \
+    X(K_R_CFG, "r") \
+    X(K_EMBOSS, "emboss") \
+    X(K_BUTTON_COLOURS, "button_colours") \
+    X(K_BUTTON_DELAY, "button_delay") \
+    X(K_PROGRESS_BAR, "progress_bar") \
+    X(K_L_BLACK, "L_BLACK") \
+    X(K_HOVER_COL, "HOVER") \
+    X(K_OBJECT, "object") \
+    X(K_FOCUS_WITH_OBJECT, "focus_with_object") \
+    X(K_OBJECT_FOCUS_TIMER, "object_focus_timer") \
+    X(K_OUTLINE, "outline") \
+    X(K_OUTLINE_COLOUR, "outline_colour") \
+    X(K_LINE_EMBOSS, "line_emboss") \
+    X(K_FOCUS_TIMER, "focus_timer") \
+    X(K_CHOSEN, "chosen") \
+    X(K_PIXELLATED_RECT, "pixellated_rect") \
+    X(K_VERTICES, "vertices") \
+    X(K_PARALLAX, "parallax") \
+    X(K_SW, "sw") \
+    X(K_SH, "sh") \
+    X(K_PROGRESS, "progress") \
+    X(K_FILL, "fill") \
+    X(K_LINE, "line") \
+    X(K_DRAW_CHILDREN, "draw_children") \
+    X(K_UIBOX_KEY, "UIBox") \
+    X(K_DRAW_PIXELLATED_RECT, "draw_pixellated_rect") \
+    X(K_HOVER_CFG, "hover") \
     X(K_NEGATIVE_STR, "negative")
 
 enum Key {
@@ -294,8 +358,12 @@ struct State {
     // The game's own sprite functions (for what the native ones hand back,
     // and to tell them from a subclass's).
     int drawShaderRef, drawSelfRef, getPosPixelRef, getImageDimsRef, boundingRectRef, drawHashRef;
+    // UI: the game's UIElement:draw_self, draw_pixellated_rect and (empty)
+    // draw, and love.graphics's polygon, rectangle, draw, setLineWidth.
+    int uiDrawSelfRef, uiRectRef, uiDrawRef, gPolygonRef, gRectangleRef, gDrawRef, gLineWidthRef;
 };
-State S = {NULL, {NULL}, LUA_NOREF, LUA_NOREF, 0, LUA_NOREF, LUA_NOREF, LUA_NOREF, LUA_NOREF, LUA_NOREF, LUA_NOREF};
+State S = {NULL, {NULL}, LUA_NOREF, LUA_NOREF, 0, LUA_NOREF, LUA_NOREF, LUA_NOREF, LUA_NOREF, LUA_NOREF, LUA_NOREF,
+           LUA_NOREF, LUA_NOREF, LUA_NOREF, LUA_NOREF, LUA_NOREF, LUA_NOREF, LUA_NOREF};
 
 typedef TValue V;
 
@@ -368,6 +436,9 @@ void set(lua_State* L, const V& t, int k, const V& v) {
             luaC_barriert(L, h, &v);
             return;
         }
+        // nil into a key that is there holding nil: nothing changes (Lua's
+        // own settable would find the same slot and store nil again).
+        if (ttisnil(&v) && slot != luaO_nilobject && fasttm(L, h->metatable, TM_NEWINDEX) == NULL) return;
     }
     lua_checkstack(L, 3);
     push(L, t);
@@ -1756,6 +1827,393 @@ int w_card_draw(lua_State* L) {
     return 0;
 }
 
+// ------------------------------------------------------------ UI drawing
+// UIBox:draw, UIElement:draw_children, UIElement:draw_self and
+// draw_pixellated_rect (engine/ui.lua): every menu, button, HUD panel and
+// piece of text in a box. The game's own draw_self still draws an element
+// that is focused, has the "chosen" triangle, a progress bar or a delay
+// bar, or an object focused with it; draw_pixellated_rect's own Lua builds
+// the outline when it has changed.
+
+int w_ui_draw_self(lua_State* L);
+int w_ui_draw_children(lua_State* L);
+int w_ui_rect(lua_State* L);
+int w_uibox_draw(lua_State* L);
+void uiDrawSelfN(lua_State* L, const V& self);
+void uiDrawChildrenN(lua_State* L, const V& self);
+
+// f(args...) for a function kept in the registry.
+void callRef(lua_State* L, int ref, const V* args, int n) {
+    lua_checkstack(L, n + 1);
+    lua_rawgeti(L, LUA_REGISTRYINDEX, ref);
+    for (int i = 0; i < n; ++i) push(L, args[i]);
+    lua_call(L, n, 0);
+}
+// love.graphics.setColor(darken(colour, percent, true)): darken gives the
+// four numbers.
+void setColorDarken(lua_State* L, const V* args) {
+    lua_checkstack(L, 5);
+    lua_getglobal(L, "darken");
+    for (int i = 0; i < 3; ++i) push(L, args[i]);
+    lua_call(L, 3, 4);
+    gfx_setColorAt(L, lua_gettop(L) - 3);
+    L->top -= 4;
+}
+void setColor4(lua_State* L, double r, double g, double b, double a) {
+    lua_checkstack(L, 1);
+    lua_createtable(L, 4, 0);   // as readColor reads a table's 1-4
+    lua_pushnumber(L, r); lua_rawseti(L, -2, 1);
+    lua_pushnumber(L, g); lua_rawseti(L, -2, 2);
+    lua_pushnumber(L, b); lua_rawseti(L, -2, 3);
+    lua_pushnumber(L, a); lua_rawseti(L, -2, 4);
+    gfx_setColorAt(L, lua_gettop(L));
+    L->top--;
+}
+// love.graphics.rectangle(mode, x, y, w, h)
+void rectangle(lua_State* L, int mode, double x, double y, double w, double h) {
+    V a[5] = {strV(mode), numV(x), numV(y), numV(w), numV(h)};
+    callRef(L, S.gRectangleRef, a, 5);
+}
+
+// obj:method() through its own method, natively when it is ours.
+void uiCall(lua_State* L, const V& obj, int k) {
+    V f = get(L, obj, k);
+    if (k == K_DRAW_SELF && isNative(f, w_ui_draw_self)) { uiDrawSelfN(L, obj); return; }
+    if (k == K_DRAW_CHILDREN && isNative(f, w_ui_draw_children)) { uiDrawChildrenN(L, obj); return; }
+    if (k == K_DRAW && sameRef(L, f, S.uiDrawRef)) return;   // UIElement:draw does nothing
+    if (k == K_DRAW && isNative(f, w_card_draw)) { cardDrawN(L, obj, nilV()); return; }
+    lua_checkstack(L, 2);
+    push(L, f);
+    push(L, obj);
+    lua_call(L, 1, 0);
+}
+
+// self:draw_pixellated_rect(type, parallax, emboss, progress)
+void uiRectN(lua_State* L, const V& self, int type, double parallax, const V& emboss, const V& progress) {
+    V f = get(L, self, K_DRAW_PIXELLATED_RECT);
+    V args[4] = {strV(type), numV(parallax), emboss, progress};
+    if (isNative(f, w_ui_rect)) {
+        // The outline as last built, when nothing it depends on has changed.
+        V pr = get(L, self, K_PIXELLATED_RECT);
+        if (truthy(pr)) {
+            V verts = get(L, get(L, pr, type), K_VERTICES);
+            V VT = get(L, self, K_VT), sp = get(L, self, K_SHADOW_PARRALLAX);
+            double prog = truthy(progress) ? toNum(L, progress, K_PROGRESS) : 1;
+            if (ttistable(&verts) && luaH_getn(hvalue(&verts)) >= 1 &&
+                rawEq(numV(parallax), get(L, pr, K_PARALLAX)) && rawEq(get(L, pr, K_W), get(L, VT, K_W)) &&
+                rawEq(get(L, pr, K_H), get(L, VT, K_H)) && rawEq(get(L, pr, K_SW), get(L, sp, K_X)) &&
+                rawEq(get(L, pr, K_SH), get(L, sp, K_Y)) && rawEq(get(L, pr, K_PROGRESS), numV(prog))) {
+                V a[2] = {strV((type == K_LINE || type == K_LINE_EMBOSS) ? K_LINE : K_FILL), verts};
+                callRef(L, S.gPolygonRef, a, 2);
+                return;
+            }
+        }
+        lua_checkstack(L, 6);   // the game's builds it
+        lua_rawgeti(L, LUA_REGISTRYINDEX, S.uiRectRef);
+        push(L, self);
+        for (int i = 0; i < 4; ++i) push(L, args[i]);
+        lua_call(L, 5, 0);
+        return;
+    }
+    lua_checkstack(L, 6);
+    push(L, f);
+    push(L, self);
+    for (int i = 0; i < 4; ++i) push(L, args[i]);
+    lua_call(L, 5, 0);
+}
+
+// UIElement:draw_children()
+void uiDrawChildrenN(lua_State* L, const V& self) {
+    if (!truthy(get(L, get(L, self, K_STATES), K_VISIBLE))) return;
+    V ch = get(L, self, K_CHILDREN);
+    lua_checkstack(L, 4);
+    push(L, ch);
+    lua_pushnil(L);
+    while (lua_next(L, -2)) {
+        V k = *(L->top - 2), v = *(L->top - 1);
+        if (!truthy(get(L, get(L, v, K_CONFIG), K_DRAW_LAYER)) && !isStr(k, K_H_POPUP) && !isStr(k, K_ALERT)) {
+            bool hasSelf = truthy(get(L, v, K_DRAW_SELF));
+            if (hasSelf && !truthy(get(L, get(L, v, K_CONFIG), K_DRAW_AFTER))) uiCall(L, v, K_DRAW_SELF);
+            else uiCall(L, v, K_DRAW);
+            if (truthy(get(L, v, K_DRAW_CHILDREN))) uiCall(L, v, K_DRAW_CHILDREN);
+            if (truthy(get(L, v, K_DRAW_SELF)) && truthy(get(L, get(L, v, K_CONFIG), K_DRAW_AFTER)))
+                uiCall(L, v, K_DRAW_SELF);
+            else
+                uiCall(L, v, K_DRAW);
+        }
+        L->top--;
+    }
+    L->top--;
+}
+
+// UIElement:draw_self()
+void uiDrawSelfN(lua_State* L, const V& self) {
+    V states = get(L, self, K_STATES), cfg = get(L, self, K_CONFIG);
+    if (!truthy(get(L, states, K_VISIBLE))) {
+        if (truthy(get(L, cfg, K_FORCE_FOCUS))) drawHashN(L, self);
+        return;
+    }
+    V Gt = globalG(L);
+    V UIT = get(L, Gt, K_UIT), uit = get(L, self, K_UIT);
+    // The rare cases: the game's own.
+    {
+        bool rare = truthy(get(L, get(L, states, K_FOCUS), K_IS)) || truthy(get(L, cfg, K_CHOSEN)) ||
+                    truthy(get(L, cfg, K_BUTTON_DELAY)) || truthy(get(L, cfg, K_PROGRESS_BAR));
+        if (!rare && rawEq(uit, get(L, UIT, K_UIT_O))) {
+            V obj = get(L, cfg, K_OBJECT);
+            rare = truthy(obj) && truthy(get(L, cfg, K_FOCUS_WITH_OBJECT)) &&
+                   truthy(get(L, get(L, get(L, obj, K_STATES), K_FOCUS), K_IS));
+        }
+        if (rare) {
+            lua_checkstack(L, 2);
+            lua_rawgeti(L, LUA_REGISTRYINDEX, S.uiDrawSelfRef);
+            push(L, self);
+            lua_call(L, 1, 0);
+            return;
+        }
+    }
+    if (truthy(get(L, cfg, K_FORCE_FOCUS)) || truthy(get(L, cfg, K_FORCE_COLLISION)) ||
+        truthy(get(L, cfg, K_BUTTON_UIE)) || truthy(get(L, cfg, K_BUTTON)) ||
+        truthy(get(L, get(L, states, K_COLLIDE), K_CAN)))
+        drawHashN(L, self);
+
+    bool buttonActive = true, pressed = false;
+    double pd = 1.5;   // parallax_dist
+    double tz = num(L, Gt, K_TILESIZE);
+    if (truthy(get(L, cfg, K_BUTTON)) || truthy(get(L, cfg, K_BUTTON_UIE))) {
+        V lp = get(L, self, K_LAYERED_PARALLAX), sp = get(L, self, K_SHADOW_PARRALLAX);
+        for (int i = 0; i < 2; ++i) {
+            int k = i ? K_Y : K_X;
+            V parent = get(L, self, K_PARENT);
+            double a = 0;
+            if (truthy(parent) && !rawEq(parent, get(L, self, K_UIBOX_KEY))) {
+                V v = get(L, get(L, parent, K_LAYERED_PARALLAX), k);
+                if (truthy(v)) a = toNum(L, v, k);
+            }
+            double b = truthy(get(L, cfg, K_SHADOW)) ? 0.4 * num(L, sp, k) : 0;
+            setN(L, lp, k, a + b / tz);
+        }
+        if (truthy(get(L, cfg, K_BUTTON))) {
+            V lc = get(L, self, K_LAST_CLICKED);
+            bool hit = truthy(lc) && toNum(L, lc, K_LAST_CLICKED) > num(L, get(L, Gt, K_TIMERS), K_REAL) - 0.1;
+            if (!hit) {
+                hit = (truthy(get(L, get(L, states, K_HOVER), K_IS)) || truthy(get(L, get(L, states, K_DRAG), K_IS))) &&
+                      truthy(get(L, get(L, Gt, K_CONTROLLER), K_IS_CURSOR_DOWN));
+            }
+            if (hit) {
+                V bdv = get(L, cfg, K_BUTTON_DIST);
+                double bd = truthy(bdv) ? toNum(L, bdv, K_BUTTON_DIST) : 1;
+                setN(L, lp, K_X, num(L, lp, K_X) - pd * num(L, sp, K_X) / tz * bd);
+                setN(L, lp, K_Y, num(L, lp, K_Y) - pd * num(L, sp, K_Y) / tz * bd);
+                pd = 0;
+                pressed = true;
+            }
+        }
+        V bu = get(L, cfg, K_BUTTON_UIE);
+        if (truthy(bu) && !truthy(get(L, get(L, bu, K_CONFIG), K_BUTTON))) buttonActive = false;
+    }
+    bool shadowsOn = isStr(get(L, get(L, get(L, Gt, K_SETTINGS), K_GRAPHICS), K_SHADOWS), K_ON);
+    V colour = get(L, cfg, K_COLOUR);
+    double ca = toNum(L, getI(L, colour, 4), K_COLOUR);
+    if (ca > 0.01) {
+        if (rawEq(uit, get(L, UIT, K_UIT_T)) && truthy(get(L, cfg, K_SCALE))) {
+            V tp = tableField(L, get(L, self, K_ARGS), K_TEXT_PARALLAX);
+            V font = get(L, get(L, cfg, K_LANG), K_FONT);
+            double scale = num(L, cfg, K_SCALE), fs = num(L, font, K_FONTSCALE);
+            V sp = get(L, self, K_SHADOW_PARRALLAX);
+            setN(L, tp, K_SX, -num(L, sp, K_X) * 0.5 / (scale * fs));
+            setN(L, tp, K_SY, -num(L, sp, K_Y) * 0.5 / (scale * fs));
+            bool vert = truthy(get(L, cfg, K_VERT));
+            V bu = get(L, cfg, K_BUTTON_UIE);
+            V to = get(L, font, K_TEXT_OFFSET);
+            double squish = num(L, font, K_SQUISH);
+            if ((truthy(bu) && buttonActive) || (!truthy(bu) && truthy(get(L, cfg, K_SHADOW)) && shadowsOn)) {
+                callPrepDraw(L, self, 0.97, nilV(), nilV());
+                if (vert) {
+                    gfx_translate(L, 0, num(L, get(L, self, K_VT), K_H));
+                    gfx_rotate(L, -kPi / 2);
+                }
+                if ((truthy(get(L, cfg, K_SHADOW)) || (truthy(bu) && buttonActive)) && shadowsOn) {
+                    setColor4(L, 0, 0, 0, 0.3 * toNum(L, getI(L, get(L, cfg, K_COLOUR), 4), K_COLOUR));
+                    double s1 = scale;   // (self.config.scale or 1): scale is there here
+                    double ox = num(L, to, K_X) + (vert ? -num(L, tp, K_SY) : num(L, tp, K_SX));
+                    double oy = num(L, to, K_Y) + (vert ? num(L, tp, K_SX) : num(L, tp, K_SY));
+                    V a[6] = {get(L, cfg, K_TEXT_DRAWABLE), numV(ox * s1 * fs / tz), numV(oy * s1 * fs / tz), numV(0),
+                              numV((scale) * squish * fs / tz), numV((scale) * fs / tz)};
+                    callRef(L, S.gDrawRef, a, 6);
+                }
+                gfx_pop(L);
+            }
+            callPrepDraw(L, self, 1, nilV(), nilV());
+            if (vert) {
+                gfx_translate(L, 0, num(L, get(L, self, K_VT), K_H));
+                gfx_rotate(L, -kPi / 2);
+            }
+            if (!buttonActive) setColorV(L, get(L, get(L, get(L, Gt, K_C), K_UI), K_TEXT_INACTIVE));
+            else setColorV(L, get(L, cfg, K_COLOUR));
+            V a[6] = {get(L, cfg, K_TEXT_DRAWABLE), numV(num(L, to, K_X) * (scale) * fs / tz),
+                      numV(num(L, to, K_Y) * (scale) * fs / tz), numV(0), numV((scale) * squish * fs / tz),
+                      numV((scale) * fs / tz)};
+            callRef(L, S.gDrawRef, a, 6);
+            gfx_pop(L);
+        } else if (rawEq(uit, get(L, UIT, K_UIT_B)) || rawEq(uit, get(L, UIT, K_UIT_C)) ||
+                   rawEq(uit, get(L, UIT, K_UIT_R)) || rawEq(uit, get(L, UIT, K_UIT_ROOT))) {
+            callPrepDraw(L, self, 1, nilV(), nilV());
+            gfx_scale(L, 1 / (tz), 1 / (tz));
+            V VT = get(L, self, K_VT);
+            bool rounded = truthy(get(L, cfg, K_R_CFG)) && num(L, VT, K_W) > 0.01;
+            if (truthy(get(L, cfg, K_SHADOW)) && shadowsOn) {
+                gfx_scale(L, 0.98, 0.98);
+                V sc = get(L, cfg, K_SHADOW_COLOUR);
+                if (truthy(sc)) setColorV(L, sc);
+                else setColor4(L, 0, 0, 0, 0.3 * toNum(L, getI(L, get(L, cfg, K_COLOUR), 4), K_COLOUR));
+                if (truthy(get(L, cfg, K_R_CFG)) && num(L, get(L, self, K_VT), K_W) > 0.01) {
+                    uiRectN(L, self, K_SHADOW, pd, nilV(), nilV());
+                } else {
+                    V sp = get(L, self, K_SHADOW_PARRALLAX), vt = get(L, self, K_VT);
+                    rectangle(L, K_FILL, -num(L, sp, K_X) * pd, -num(L, sp, K_Y) * pd, num(L, vt, K_W) * tz,
+                              num(L, vt, K_H) * tz);
+                }
+                gfx_scale(L, 1 / 0.98, 1 / 0.98);
+            }
+            gfx_scale(L, pressed ? 0.985 : 1, pressed ? 0.985 : 1);
+            V emb = get(L, cfg, K_EMBOSS);
+            if (truthy(emb)) {
+                V a[3] = {get(L, cfg, K_COLOUR), numV(truthy(get(L, get(L, states, K_HOVER), K_IS)) ? 0.5 : 0.3), boolV(true)};
+                setColorDarken(L, a);
+                uiRectN(L, self, K_EMBOSS, pd, get(L, cfg, K_EMBOSS), nilV());
+            }
+            V cb = get(L, cfg, K_BUTTON_UIE);
+            if (!truthy(cb)) cb = self;
+            V bc = tableField(L, get(L, self, K_ARGS), K_BUTTON_COLOURS);
+            setI(L, bc, 1, get(L, cfg, K_COLOUR));   // (no button_delay here)
+            {
+                V cbc = get(L, cb, K_CONFIG), cbs = get(L, cb, K_STATES);
+                bool hov = truthy(get(L, cbc, K_HOVER_CFG)) && truthy(get(L, get(L, cbs, K_HOVER), K_IS));
+                if (!hov) {
+                    V lc = get(L, cb, K_LAST_CLICKED);
+                    hov = truthy(lc) && toNum(L, lc, K_LAST_CLICKED) > num(L, get(L, Gt, K_TIMERS), K_REAL) - 0.1;
+                }
+                setI(L, bc, 2, hov ? get(L, get(L, get(L, Gt, K_C), K_UI), K_HOVER_COL) : nilV());
+            }
+            for (int i = 1;; ++i) {   // ipairs
+                V c = getI(L, get(L, get(L, self, K_ARGS), K_BUTTON_COLOURS), i);
+                if (ttisnil(&c)) break;
+                setColorV(L, c);
+                V vt = get(L, self, K_VT);
+                if (truthy(get(L, cfg, K_R_CFG)) && num(L, vt, K_W) > 0.01) uiRectN(L, self, K_FILL, pd, nilV(), nilV());
+                else rectangle(L, K_FILL, 0, 0, num(L, vt, K_W) * tz, num(L, vt, K_H) * tz);
+            }
+            (void)rounded;
+            gfx_pop(L);
+        } else if (rawEq(uit, get(L, UIT, K_UIT_O)) && truthy(get(L, cfg, K_OBJECT))) {
+            set(L, self, K_OBJECT_FOCUS_TIMER, nilV());
+            V obj = get(L, cfg, K_OBJECT);
+            lua_checkstack(L, 1);
+            push(L, obj);
+            uiCall(L, obj, K_DRAW);
+            L->top--;
+        }
+    }
+
+    // The outline
+    if (truthy(get(L, cfg, K_OUTLINE)) &&
+        toNum(L, getI(L, get(L, cfg, K_OUTLINE_COLOUR), 4), K_OUTLINE_COLOUR) > 0.01) {
+        callPrepDraw(L, self, 1, nilV(), nilV());
+        gfx_scale(L, 1 / (tz), 1 / (tz));
+        V a[1] = {get(L, cfg, K_OUTLINE)};
+        callRef(L, S.gLineWidthRef, a, 1);
+        if (truthy(get(L, cfg, K_LINE_EMBOSS))) {
+            V d[3] = {get(L, cfg, K_OUTLINE_COLOUR), numV(truthy(get(L, get(L, states, K_HOVER), K_IS)) ? 0.5 : 0.3),
+                      boolV(true)};
+            setColorDarken(L, d);
+            uiRectN(L, self, K_LINE_EMBOSS, pd, get(L, cfg, K_LINE_EMBOSS), nilV());
+        }
+        setColorV(L, get(L, cfg, K_OUTLINE_COLOUR));
+        V vt = get(L, self, K_VT);
+        if (truthy(get(L, cfg, K_R_CFG)) && num(L, vt, K_W) > 0.01) uiRectN(L, self, K_LINE, pd, nilV(), nilV());
+        else rectangle(L, K_LINE, 0, 0, num(L, vt, K_W) * tz, num(L, vt, K_H) * tz);
+        gfx_pop(L);
+    }
+    set(L, self, K_FOCUS_TIMER, nilV());   // (not focused: the game's own draws a focused one)
+    boundingRectN(L, self);
+}
+
+// UIBox:draw()
+void uiBoxDrawN(lua_State* L, const V& self) {
+    V Gt = globalG(L);
+    V frame = get(L, self, K_FRAME);
+    V gdraw = get(L, get(L, Gt, K_FRAMES), K_DRAW_KEY);
+    if (toNum(L, get(L, frame, K_DRAW_KEY), K_DRAW_KEY) >= toNum(L, gdraw, K_DRAW_KEY) &&
+        !truthy(get(L, Gt, K_OVERLAY_TUTORIAL)))
+        return;
+    set(L, frame, K_DRAW_KEY, gdraw);
+    {
+        V ch = get(L, self, K_CHILDREN);
+        lua_checkstack(L, 4);
+        push(L, ch);
+        lua_pushnil(L);
+        while (lua_next(L, -2)) {
+            V k = *(L->top - 2), v = *(L->top - 1);
+            if (!isStr(k, K_H_POPUP) && !isStr(k, K_ALERT)) uiCall(L, v, K_DRAW);
+            L->top--;
+        }
+        L->top--;
+    }
+    if (truthy(get(L, get(L, self, K_STATES), K_VISIBLE))) {
+        drawHashN(L, self);
+        V root = get(L, self, K_UIROOT);
+        lua_checkstack(L, 1);
+        push(L, root);
+        uiCall(L, root, K_DRAW_SELF);
+        uiCall(L, get(L, self, K_UIROOT), K_DRAW_CHILDREN);
+        L->top--;
+        for (int i = 1;; ++i) {   // ipairs(self.draw_layers)
+            V v = getI(L, get(L, self, K_DRAW_LAYERS), i);
+            if (ttisnil(&v)) break;
+            lua_checkstack(L, 1);
+            push(L, v);
+            if (truthy(get(L, v, K_DRAW_SELF))) uiCall(L, v, K_DRAW_SELF);
+            else uiCall(L, v, K_DRAW);
+            if (truthy(get(L, v, K_DRAW_CHILDREN))) uiCall(L, v, K_DRAW_CHILDREN);
+            L->top--;
+        }
+    }
+    V alert = get(L, get(L, self, K_CHILDREN), K_ALERT);
+    if (truthy(alert)) uiCall(L, alert, K_DRAW);
+    boundingRectN(L, self);
+}
+
+int w_ui_draw_self(lua_State* L) {
+    checkState(L);
+    uiDrawSelfN(L, arg(L, 1));
+    return 0;
+}
+int w_ui_draw_children(lua_State* L) {
+    checkState(L);
+    uiDrawChildrenN(L, arg(L, 1));
+    return 0;
+}
+int w_ui_rect(lua_State* L) {
+    checkState(L);
+    V self = arg(L, 1), type = arg(L, 2);
+    int k = isStr(type, K_FILL) ? K_FILL : isStr(type, K_SHADOW) ? K_SHADOW : isStr(type, K_LINE) ? K_LINE
+          : isStr(type, K_EMBOSS) ? K_EMBOSS : isStr(type, K_LINE_EMBOSS) ? K_LINE_EMBOSS : -1;
+    if (k < 0 || !lua_isnumber(L, 3)) {   // anything else: the game's
+        lua_rawgeti(L, LUA_REGISTRYINDEX, S.uiRectRef);
+        lua_insert(L, 1);
+        lua_call(L, lua_gettop(L) - 1, 0);
+        return 0;
+    }
+    uiRectN(L, self, k, lua_tonumber(L, 3), arg(L, 4), arg(L, 5));
+    return 0;
+}
+int w_uibox_draw(lua_State* L) {
+    checkState(L);
+    uiBoxDrawN(L, arg(L, 1));
+    return 0;
+}
+
 int w_draw_shader(lua_State* L) {
     checkState(L);
     V a[11];
@@ -1785,6 +2243,7 @@ void initState(lua_State* L) {
     S.anchorRef = luaL_ref(L, LUA_REGISTRYINDEX);
     S.alignRef = S.drawShaderRef = S.drawSelfRef = S.getPosPixelRef = LUA_NOREF;
     S.getImageDimsRef = S.boundingRectRef = S.drawHashRef = LUA_NOREF;
+    S.uiDrawSelfRef = S.uiRectRef = S.uiDrawRef = S.gPolygonRef = S.gRectangleRef = S.gDrawRef = S.gLineWidthRef = LUA_NOREF;
     S.g = G(L);
 }
 
@@ -1846,6 +2305,32 @@ int w_nativeSprite(lua_State* L) {
     return 1;
 }
 
+// love._b360_nativeUI(draw_self, draw_pixellated_rect, UIElement.draw,
+// love.graphics.polygon, rectangle, draw, setLineWidth): a table of the
+// native UIBox draw, UIElement draw_self, draw_children and
+// draw_pixellated_rect.
+int w_nativeUI(lua_State* L) {
+    for (int i = 1; i <= 7; ++i) luaL_checktype(L, i, LUA_TFUNCTION);
+    initState(L);
+    S.uiDrawSelfRef = refOf(L, 1, S.uiDrawSelfRef);
+    S.uiRectRef = refOf(L, 2, S.uiRectRef);
+    S.uiDrawRef = refOf(L, 3, S.uiDrawRef);
+    S.gPolygonRef = refOf(L, 4, S.gPolygonRef);
+    S.gRectangleRef = refOf(L, 5, S.gRectangleRef);
+    S.gDrawRef = refOf(L, 6, S.gDrawRef);
+    S.gLineWidthRef = refOf(L, 7, S.gLineWidthRef);
+    lua_newtable(L);
+    lua_pushcfunction(L, w_uibox_draw);
+    lua_setfield(L, -2, "box_draw");
+    lua_pushcfunction(L, w_ui_draw_self);
+    lua_setfield(L, -2, "draw_self");
+    lua_pushcfunction(L, w_ui_draw_children);
+    lua_setfield(L, -2, "draw_children");
+    lua_pushcfunction(L, w_ui_rect);
+    lua_setfield(L, -2, "draw_pixellated_rect");
+    return 1;
+}
+
 // love._b360_nativeCardDraw(): the native Card:draw.
 int w_nativeCardDraw(lua_State* L) {
     initState(L);
@@ -1876,6 +2361,8 @@ void open_move(lua_State* L) {
     lua_setfield(L, -2, "_b360_nativeDrawHash");
     lua_pushcfunction(L, w_nativeCardDraw);
     lua_setfield(L, -2, "_b360_nativeCardDraw");
+    lua_pushcfunction(L, w_nativeUI);
+    lua_setfield(L, -2, "_b360_nativeUI");
     lua_pop(L, 1);
 }
 

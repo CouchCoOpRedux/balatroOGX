@@ -182,7 +182,9 @@ public:
     int extra;        // pbkit extra buffer index for canvases, else -1
     bool renderable;
     int bytes;        // per texel: 4, or 2 (A4R4G4B4)
-    NvTexture() : mem(NULL), pitch(0), format(0), extra(-1), renderable(false), bytes(4) {}
+    int log2Size;     // >0: swizzled, (1 << log2Size) square (the palettized field frames)
+    uint32_t palette; // their palette's GPU address
+    NvTexture() : mem(NULL), pitch(0), format(0), extra(-1), renderable(false), bytes(4), log2Size(0), palette(0) {}
 };
 
 class NvShader : public Shader {
@@ -394,6 +396,9 @@ public:
           fieldMax(0), fieldHalf(0), fieldFps(0), fieldLoop(0), flameFps(0), flameMax(0) {
         for (uint32_t i = 0; i < kExtraBuffers; ++i) extraUsed[i] = false;
         lastFieldFrame[0] = lastFieldFrame[1] = -1;
+        palMem = NULL;
+        palCur = -1;
+        swzReady = false;
         profKind = 0;
         for (int k = 0; k < PROF_KINDS; ++k) {
             profDraw[k] = gpuDraw[k] = 0;
@@ -1106,11 +1111,14 @@ private:
         uint32_t o = stage * 64;
         uint32_t format = 1 /* context DMA A */ | NV097_SET_TEXTURE_FORMAT_BORDER_SOURCE |
                           (2u << 4) /* 2D */ | (t->format << 8) | (1u << 16) /* one level */;
+        if (t->log2Size) format |= ((uint32_t)t->log2Size << 20) | ((uint32_t)t->log2Size << 24);
         uint32_t filterMin = t->minFilter == FILTER_NEAREST ? 1 : 2;
         uint32_t filterMag = t->magFilter == FILTER_NEAREST ? 1 : 2;
-        uint32_t* p = begin(16);
+        uint32_t* p = begin(18);
         p = pb_push1(p, NV097_SET_TEXTURE_OFFSET + o, nv2ahw::gpuAddress(t->mem));
         p = pb_push1(p, NV097_SET_TEXTURE_FORMAT + o, format);
+        if (t->palette)  // 256 entries, context DMA A
+            p = pb_push1(p, NV097_SET_TEXTURE_PALETTE + o, t->palette | (NV097_SET_TEXTURE_PALETTE_LENGTH_256 << 2));
         p = pb_push1(p, NV097_SET_TEXTURE_ADDRESS + o, 0x00030303);  // clamp to edge
         p = pb_push1(p, NV097_SET_TEXTURE_CONTROL0 + o, NV097_SET_TEXTURE_CONTROL0_ENABLE | NV097_SET_TEXTURE_CONTROL0_MAX_LOD_CLAMP);
         p = pb_push1(p, NV097_SET_TEXTURE_CONTROL1 + o, t->pitch << 16);
@@ -1357,11 +1365,68 @@ private:
             m.v = m.v1 = v * size;
         }
     };
-    // A field frame coloured with the current ramp. A frame not read from
-    // disk yet is stood in for by the last one that was (kept here), still
-    // coloured with the current ramp: the splash's white-out changes the
-    // ramp every frame, and an old colouring flashed back.
-    NvTexture* fieldTexture(int frame, u64 rampKey, int which) {
+    // The background's colouring is done by the GPU: each field frame is a
+    // swizzled 8-bit texture of the field's own values (256x256, the 212x212
+    // frame in its corner with its last row and column repeated to the edge,
+    // so filtering there matches clamping), looked up in a 256-entry palette
+    // that holds the current ramp. A new frame is a copy of its bytes; a new
+    // ramp, 1 KB. (The CPU used to colour 2 x 45,000 texels a frame.)
+    struct FieldTex {
+        NvTexture* tex;
+        int frame;
+        u32 used;
+    };
+    std::vector<FieldTex> fieldTex;
+    u8* palMem;            // kPalSlots palettes of 256 A8R8G8B8 entries
+    u64 palKey[8];
+    u32 palUsed[8];
+    int palCur;
+    static const int kPalSlots = 8;
+    u32 swzX[256], swzY[256];
+    bool swzReady;
+
+    void makeSwizzle() {
+        for (u32 i = 0; i < 256; ++i) {
+            u32 x = 0, y = 0;
+            for (int b = 0; b < 8; ++b) {
+                if (i & (1u << b)) {
+                    x |= 1u << (2 * b);       // u in the even bits
+                    y |= 1u << (2 * b + 1);   // v in the odd bits
+                }
+            }
+            swzX[i] = x;
+            swzY[i] = y;
+        }
+        swzReady = true;
+    }
+    // The palette holding this ramp (GPU address), or 0.
+    uint32_t paletteFor(u64 key) {
+        if (!palMem) {
+            palMem = (u8*)nv2ahw::alloc(1024 * kPalSlots);
+            if (!palMem) return 0;
+            for (int i = 0; i < kPalSlots; ++i) palKey[i] = 0, palUsed[i] = 0xFFFFFFF0u;
+            palCur = -1;
+        }
+        if (palCur >= 0 && palKey[palCur] == key) {
+            palUsed[palCur] = frameNo;
+            return nv2ahw::gpuAddress(palMem + 1024 * palCur);
+        }
+        int slot = -1;
+        for (int i = 0; i < kPalSlots; ++i)   // one the GPU can no longer be reading
+            if (frameNo - palUsed[i] >= 3 || palUsed[i] == 0xFFFFFFF0u) { slot = i; break; }
+        if (slot < 0) {
+            waitIdle();
+            slot = (palCur + 1) % kPalSlots;
+        }
+        memcpy(palMem + 1024 * slot, ramp, 1024);
+        palKey[slot] = key;
+        palUsed[slot] = frameNo;
+        palCur = slot;
+        return nv2ahw::gpuAddress(palMem + 1024 * slot);
+    }
+    // A field frame's palettized texture. A frame not read from disk yet is
+    // stood in for by the last one that was (kept here).
+    NvTexture* fieldTexture(int frame, uint32_t palette, int which) {
         const u8* f = field.get(frame);
         if (f) {
             lastField[which].assign(f, f + (size_t)kFieldSize * kFieldSize);
@@ -1373,16 +1438,56 @@ private:
         } else {
             return NULL;
         }
-        u64 key = mixKey(rampKey, (float)frame);
-        bool fresh;
-        NvTexture* t = dynTexture(kFieldSize, kFieldSize, key, fresh);
-        if (!t) return NULL;
-        if (fresh) {
-            pixels.resize((size_t)kFieldSize * kFieldSize);
-            for (size_t i = 0; i < pixels.size(); ++i) pixels[i] = ramp[f[i]];
-            fillTexture(t, &pixels[0]);
+        int best = -1;
+        for (size_t i = 0; i < fieldTex.size(); ++i) {
+            FieldTex& e = fieldTex[i];
+            if (e.frame == frame) {
+                e.used = frameNo;
+                if (e.tex->palette != palette) {   // a new ramp: bind it again
+                    e.tex->palette = palette;
+                    if (boundTex == e.tex) texDirty = true;
+                    if (boundTex1 == e.tex) tex1Dirty = true;
+                }
+                return e.tex;
+            }
+            if (frameNo - e.used >= 3 && (best < 0 || e.used < fieldTex[best].used)) best = (int)i;
         }
-        return t;
+        if (best < 0) {
+            if (fieldTex.size() >= 6) return NULL;
+            NvTexture* t = new NvTexture;
+            t->width = t->height = 256;
+            t->bytes = 1;
+            t->pitch = 256;
+            t->log2Size = 8;
+            t->format = NV097_SET_TEXTURE_FORMAT_COLOR_SZ_I8_A8R8G8B8;
+            t->minFilter = t->magFilter = FILTER_LINEAR;
+            t->mem = (u8*)nv2ahw::alloc(256 * 256);
+            if (!t->mem) {
+                delete t;
+                return NULL;
+            }
+            noteTexture(256 * 256, 256, 256);
+            FieldTex e = {t, -1, 0};
+            fieldTex.push_back(e);
+            best = (int)fieldTex.size() - 1;
+        }
+        FieldTex& e = fieldTex[best];
+        if (!swzReady) makeSwizzle();
+        u8* m = e.tex->mem;
+        const int n = kFieldSize;
+        for (int y = 0; y < 256; ++y) {
+            const u8* row = f + (size_t)(y < n ? y : n - 1) * n;
+            u32 sy = swzY[y];
+            for (int x = 0; x < n; ++x) m[swzX[x] | sy] = row[x];
+            u8 edge = row[n - 1];
+            for (int x = n; x < 256; ++x) m[swzX[x] | sy] = edge;
+        }
+        e.frame = frame;
+        e.used = frameNo;
+        e.tex->palette = palette;
+        if (boundTex == e.tex) texDirty = true;
+        if (boundTex1 == e.tex) tex1Dirty = true;
+        return e.tex;
     }
     bool drawSwirl(NvShader* s, const Vertex* verts, int count, BlendMode bm) {
         if (!haveEffects()) return false;
@@ -1406,7 +1511,7 @@ private:
         fn.w = (float)targetWidth();
         fn.h = (float)targetHeight();
         fn.half = fieldHalf;
-        fn.size = (float)kFieldSize;
+        fn.size = (float)kFieldSize / 256.0f;   // swizzled textures take 0-1 coordinates
         fn.time = time;
         fn.spinTime = s->get("spin_time", 0, 0.0f);
         fn.spinAmount = s->get("spin_amount", 0, 0.0f);
@@ -1431,8 +1536,10 @@ private:
         int f0 = (int)pos % field.count, f1 = (f0 + 1) % field.count;
         float frac = pos - floorf(pos);
         for (int k = 1; k <= 3; ++k) field.want((f1 + k) % field.count);
-        NvTexture* ta = fieldTexture(f0, rampKey, 0);
-        NvTexture* tb = fieldTexture(f1, rampKey, 1);
+        uint32_t palette = paletteFor(rampKey);
+        if (!palette) return false;
+        NvTexture* ta = fieldTexture(f0, palette, 0);
+        NvTexture* tb = fieldTexture(f1, palette, 1);
         if (!ta) return false;
         if (!tb) {
             tb = ta;

@@ -1389,6 +1389,23 @@ end
 
 function check_native_move(with_mods)
 	check_native_sprite(with_mods)
+	if native_ui then
+		local why = with_mods and "mods loaded" or nil
+		for _, e in ipairs(native_ui) do
+			if e[1][e[2]] ~= e[3] then why = e[2] .. " was replaced" end
+		end
+		if why then
+			print("[b360] UI drawing: the game's own (" .. why .. ")")
+			for _, v in pairs(_G) do
+				if type(v) == "table" and rawget(v, "__index") == v then
+					for _, e in ipairs(native_ui) do
+						if rawget(v, e[2]) == e[3] then rawset(v, e[2], e[4]) end
+					end
+				end
+			end
+			native_ui = nil
+		end
+	end
 	if native_card_draw and (with_mods or Card.draw ~= native_card_draw.f) then
 		print("[b360] card drawing: the game's own (" .. (with_mods and "mods loaded" or "Card.draw was replaced") .. ")")
 		if Card.draw == native_card_draw.f then Card.draw = native_card_draw.orig end
@@ -1489,6 +1506,43 @@ hooks["engine/sprite"] = function()
 	end
 	native_sprite = {fns = fns, orig = orig}
 	print("[b360] sprite drawing: native")
+end
+
+-- UIBox:draw and UIElement's draw_self, draw_children and
+-- draw_pixellated_rect (engine/ui.lua): every menu, button, HUD panel and
+-- piece of text in a box, the largest part of the drawing on the console.
+-- love._b360_nativeUI (l_move.cpp) does the same in C++ for the ui.lua it
+-- was written from; an element that is focused, has the "chosen" triangle,
+-- a progress or delay bar, or a changed outline to build still goes to the
+-- game's own. B360_NATIVE_DRAW = false keeps it all in Lua.
+local UI_FNV = 803443632
+local native_ui
+do
+	local prev = hooks["engine/ui"]
+	hooks["engine/ui"] = function()
+		if prev then prev() end
+		local native = love._b360_nativeUI
+		if not native or config().B360_NATIVE_DRAW == false or type(UIBox) ~= "table" or type(UIElement) ~= "table"
+			or type(bit) ~= "table" then
+			return
+		end
+		local source = game_source("engine/ui.lua")
+		if not source or fnv1a(source) ~= UI_FNV then
+			print("[b360] UI drawing: the game's own (engine/ui.lua isn't the one this runtime knows)")
+			return
+		end
+		local g = love.graphics
+		local fns = native(UIElement.draw_self, UIElement.draw_pixellated_rect, UIElement.draw, g.polygon, g.rectangle,
+			g.draw, g.setLineWidth)
+		native_ui = {
+			{UIBox, "draw", fns.box_draw, UIBox.draw},
+			{UIElement, "draw_self", fns.draw_self, UIElement.draw_self},
+			{UIElement, "draw_children", fns.draw_children, UIElement.draw_children},
+			{UIElement, "draw_pixellated_rect", fns.draw_pixellated_rect, UIElement.draw_pixellated_rect},
+		}
+		for _, e in ipairs(native_ui) do e[1][e[2]] = e[3] end
+		print("[b360] UI drawing: native")
+	end
 end
 
 -- Card:draw (card.lua): which of a card's layers, editions, seals and

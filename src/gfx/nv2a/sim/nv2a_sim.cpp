@@ -154,6 +154,22 @@ Vec4 texel(uint32_t base, uint32_t pitch, uint32_t fmt, int x, int y) {
     return c;
 }
 
+// A swizzled 8-bit palettized texel (SZ_I8_A8R8G8B8): u in the even bits
+// of the offset, v in the odd ones (square textures), each value an index
+// into 256 A8R8G8B8 entries.
+Vec4 texelI8(uint32_t base, uint32_t palette, int x, int y) {
+    uint32_t off = 0;
+    for (int b = 0; b < 12; ++b) {
+        if (x & (1 << b)) off |= 1u << (2 * b);
+        if (y & (1 << b)) off |= 1u << (2 * b + 1);
+    }
+    uint8_t i = g_ram[base + off];
+    const uint8_t* p = g_ram + palette + (uint32_t)i * 4;
+    Vec4 c;
+    c.b = p[0] / 255.0f; c.g = p[1] / 255.0f; c.r = p[2] / 255.0f; c.a = p[3] / 255.0f;
+    return c;
+}
+
 // Texture stage s's registers are 64 bytes apart.
 Vec4 sampleTex(int s, float u, float v) {
     Vec4 none = {0, 0, 0, 0};
@@ -166,6 +182,40 @@ Vec4 sampleTex(int s, float u, float v) {
     if (dims != 2) problem("texture is not 2D", fmtReg);
     if ((fmtReg & 3) != 1 && (fmtReg & 3) != 2) problem("texture context DMA not A or B", fmtReg);
     uint32_t base = reg(NV097_SET_TEXTURE_OFFSET + o);
+    if (fmt == NV097_SET_TEXTURE_FORMAT_COLOR_SZ_I8_A8R8G8B8) {
+        uint32_t lu = (fmtReg >> 20) & 0xF, lv = (fmtReg >> 24) & 0xF;
+        if (lu != lv) problem("swizzled texture not square", fmtReg);
+        uint32_t pal = reg(NV097_SET_TEXTURE_PALETTE + o);
+        if (pal & 1) problem("palette context DMA not A", pal);
+        if (((pal >> 2) & 3) != NV097_SET_TEXTURE_PALETTE_LENGTH_256) problem("palette not 256 entries", pal);
+        uint32_t palette = pal & 0xFFFFFFC0u;
+        int n = 1 << lu;
+        if (base + (size_t)n * n > kArena || palette + 1024 > kArena) {
+            problem("palettized texture beyond memory", base);
+            return none;
+        }
+        float fu = u * n - 0.5f, fv = v * n - 0.5f;   // 0-1 coordinates
+        uint32_t filt = reg(NV097_SET_TEXTURE_FILTER + o);
+        if (((filt >> 24) & 0xF) == 1) {
+            int x = (int)floorf(u * n), y = (int)floorf(v * n);
+            x = x < 0 ? 0 : (x >= n ? n - 1 : x);
+            y = y < 0 ? 0 : (y >= n ? n - 1 : y);
+            return texelI8(base, palette, x, y);
+        }
+        int x0 = (int)floorf(fu), y0 = (int)floorf(fv);
+        float ax = fu - x0, ay = fv - y0;
+        Vec4 acc = {0, 0, 0, 0};
+        for (int j = 0; j < 2; ++j)
+            for (int i = 0; i < 2; ++i) {
+                int x = x0 + i, y = y0 + j;
+                x = x < 0 ? 0 : (x >= n ? n - 1 : x);
+                y = y < 0 ? 0 : (y >= n ? n - 1 : y);
+                float wgt = (i ? ax : 1 - ax) * (j ? ay : 1 - ay);
+                Vec4 t = texelI8(base, palette, x, y);
+                acc.r += t.r * wgt; acc.g += t.g * wgt; acc.b += t.b * wgt; acc.a += t.a * wgt;
+            }
+        return acc;
+    }
     uint32_t pitch = reg(NV097_SET_TEXTURE_CONTROL1 + o) >> 16;
     uint32_t rect = reg(NV097_SET_TEXTURE_IMAGE_RECT + o);
     int w = (int)(rect >> 16), h = (int)(rect & 0xFFFF);

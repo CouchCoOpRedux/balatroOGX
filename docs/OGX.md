@@ -407,7 +407,29 @@ Measuring (stage 9b): with the [perf] log on, each window also has
   the Xbox for now) a `[gpu]` line: one frame with each draw run to
   completion alone, so each kind's GPU cost. That frame is slower.
 
-Not redone yet: the first port's GPU-coloured background. The largest
+Stage 10 (from the stage 9b measurements: the GPU idle most of each
+frame; UI boxes 12-29 ms of drawing; the background's colouring 4.5-11 ms
+of renderer CPU time):
+
+- The background and splash swirls are coloured by the GPU (as in the
+  first port). Each field frame is a swizzled 256x256 8-bit texture of the
+  field's values (the 212x212 frame in its corner, last row and column
+  repeated so filtering at the edge matches clamping), looked up in a
+  256-entry A8R8G8B8 palette holding the current ramp
+  (NV097_SET_TEXTURE_PALETTE, eight 1 KB slots reused after 3 frames). A
+  new field frame is a byte copy; a new ramp, 1 KB. The software NV2A
+  simulator now models SZ_I8_A8R8G8B8; its screenshots are identical to
+  the CPU colouring's.
+- UI drawing in C++ (l_move.cpp): UIBox:draw, UIElement:draw_self,
+  draw_children and draw_pixellated_rect, for the engine/ui.lua it was
+  written from (FNV-1a). The game's own still draws an element that is
+  focused, has the "chosen" triangle, a progress or delay bar, or an
+  object focused with it, and builds an outline that changed.
+  `B360_NATIVE_DRAW = false` keeps it in Lua. Draw check identical on both
+  builds; valgrind over 2500 frames of the coverage run: all drawing native
+  13.5% fewer instructions than all in Lua (cards alone: 6.9%).
+
+Not redone yet: the largest
 remaining Lua cost in drawing is the UI (UIElement:draw_self and text),
 then the per-frame update.
 
