@@ -439,6 +439,23 @@ sampling profiler (B360_PROFILE) is on by default with the [perf] log on
 the Xbox in this build, to see on the hardware where update and drawing
 time goes.
 
+Stage 10c, from the 10b console profile (13,500 samples):
+- The background stayed at ~4 ms: not the copy but the mesh: ~475 vertices
+  a frame, each an atan2f, sinf and cosf, which are slow software routines
+  in nxdk. The renderer's effects now use fast float versions
+  (src/gfx/nv2a/nv2a_fastmath.h; ~4e-7 for sin/cos, ~2e-6 rad for atan2;
+  simulator screenshots differ by at most 1/255 on a few pixels). The
+  game's maths is untouched (exact library).
+- Sprites with draw steps (Sprite:draw with custom shader sends: blind
+  chips, tags, booster and deck art) still ran the game's Lua draw_shader
+  (~12% of samples): the custom-shader and vortex branches and Sprite:draw
+  are now native too.
+- DynaText:draw (animated text, ~8%) in C++ (engine/text.lua, from
+  "function DynaText:draw()" to the end, FNV-1a).
+- darken() (~4%, from the UI's embossed buttons) done natively while it is
+  the game's own.
+Draw check identical on both builds; replays exact.
+
 Not redone yet: the largest
 remaining Lua cost in drawing is the UI (UIElement:draw_self and text),
 then the per-frame update.

@@ -334,6 +334,34 @@ namespace {
     X(K_UIBOX_KEY, "UIBox") \
     X(K_DRAW_PIXELLATED_RECT, "draw_pixellated_rect") \
     X(K_HOVER_CFG, "hover") \
+    X(K_VAL, "val") \
+    X(K_FUNC, "func") \
+    X(K_REF_TABLE, "ref_table") \
+    X(K_REF_VALUE, "ref_value") \
+    X(K_VORTEX_TIME, "vortex_time") \
+    X(K_DRAW_STEPS, "draw_steps") \
+    X(K_STEP_SHADER, "shader") \
+    X(K_STEP_SEND, "send") \
+    X(K_STEP_NO_TILT, "no_tilt") \
+    X(K_STEP_OTHER, "other_obj") \
+    X(K_MS, "ms") \
+    X(K_PARTICLE_EFFECT, "particle_effect") \
+    X(K_STRINGS, "strings") \
+    X(K_FOCUSED_STRING, "focused_string") \
+    X(K_W_OFFSET, "W_offset") \
+    X(K_H_OFFSET, "H_offset") \
+    X(K_TEXT_OFFSET_LC, "text_offset") \
+    X(K_SPACING, "spacing") \
+    X(K_COLOURS, "colours") \
+    X(K_LETTERS, "letters") \
+    X(K_MIN_CYCLE_TIME, "min_cycle_time") \
+    X(K_POP_IN, "pop_in") \
+    X(K_LETTER, "letter") \
+    X(K_DIMS, "dims") \
+    X(K_PREFIX, "prefix") \
+    X(K_SUFFIX, "suffix") \
+    X(K_DRAW_SHADOW_NORM, "draw_shadow_norm") \
+    X(K_MR, "mr") \
     X(K_NEGATIVE_STR, "negative")
 
 enum Key {
@@ -361,9 +389,10 @@ struct State {
     // UI: the game's UIElement:draw_self, draw_pixellated_rect and (empty)
     // draw, and love.graphics's polygon, rectangle, draw, setLineWidth.
     int uiDrawSelfRef, uiRectRef, uiDrawRef, gPolygonRef, gRectangleRef, gDrawRef, gLineWidthRef;
+    int darkenRef;   // the game's darken, done natively while it is the global one
 };
 State S = {NULL, {NULL}, LUA_NOREF, LUA_NOREF, 0, LUA_NOREF, LUA_NOREF, LUA_NOREF, LUA_NOREF, LUA_NOREF, LUA_NOREF,
-           LUA_NOREF, LUA_NOREF, LUA_NOREF, LUA_NOREF, LUA_NOREF, LUA_NOREF, LUA_NOREF};
+           LUA_NOREF, LUA_NOREF, LUA_NOREF, LUA_NOREF, LUA_NOREF, LUA_NOREF, LUA_NOREF, LUA_NOREF};
 
 typedef TValue V;
 
@@ -1162,6 +1191,8 @@ void callMethod(lua_State* L, const V& obj, int k, const V* args, int n, int nre
 int w_draw_self(lua_State* L);
 int w_draw_from(lua_State* L);
 int w_draw_shader(lua_State* L);
+int w_sprite_draw(lua_State* L);
+void spriteDrawN(lua_State* L, const V& self, const V& overlay);
 void drawSelfN(lua_State* L, const V& self, const V& overlay);
 void drawFromN(lua_State* L, const V& self, const V& other, const V& ms, const V& mr, const V& mx, const V& my);
 
@@ -1321,8 +1352,8 @@ void drawShaderN(lua_State* L, const V& self, const V* a) {
     push(L, shaderV);
     void* sh = gfx_toShader(L, lua_gettop(L));
     L->top--;
-    // A custom shader's sends, the vortex, or anything unexpected: the game's.
-    if (truthy(customShader) || isStr(shaderName, K_VORTEX) || !sh || (truthy(sendArg) && !ttisstring(&shaderName))) {
+    // Anything unexpected: the game's.
+    if (!sh || ((truthy(sendArg) || truthy(customShader)) && !ttisstring(&shaderName))) {
         lua_checkstack(L, 13);
         lua_rawgeti(L, LUA_REGISTRYINDEX, S.drawShaderRef);
         push(L, self);
@@ -1347,6 +1378,35 @@ void drawShaderN(lua_State* L, const V& self, const V* a) {
         setN(L, VT, K_SCALE, num(L, VT, K_SCALE) * (1 - 0.2 * shh));
     }
 
+    if (truthy(customShader)) {
+        // for k, v in ipairs(_send) do G.SHADERS[_shader]:send(v.name,
+        //   v.val or (v.func and v.func()) or v.ref_table[v.ref_value]) end
+        if (truthy(sendArg)) {
+            for (int i = 1;; ++i) {
+                V v = getI(L, sendArg, i);
+                if (ttisnil(&v)) break;
+                lua_checkstack(L, 2);
+                push(L, v);
+                V name = get(L, v, K_NAME);
+                V val = get(L, v, K_VAL);
+                if (!truthy(val)) {
+                    V f = get(L, v, K_FUNC);
+                    if (truthy(f)) {
+                        push(L, f);
+                        lua_call(L, 0, 1);
+                        val = popV(L);
+                    }
+                    if (!truthy(val)) val = getAny(L, get(L, v, K_REF_TABLE), get(L, v, K_REF_VALUE));
+                }
+                if (!ttisstring(&name)) luaL_error(L, "bad argument #1 to 'send' (string expected)");
+                sendV(L, sh, svalue(&name), val);
+                L->top--;
+            }
+        }
+    } else if (isStr(shaderName, K_VORTEX)) {
+        V vt = get(L, Gt, K_VORTEX_TIME);
+        sendN(L, sh, "vortex_amt", num(L, get(L, Gt, K_TIMERS), K_REAL) - (truthy(vt) ? toNum(L, vt, K_VORTEX_TIME) : 0));
+    } else {
     V ps = tableField(L, get(L, self, K_ARGS), K_ARGS_PREP);
     V cp = tableField(L, ps, K_CURSOR_POS);
     V tv = get(L, dm, K_TILT_VAR);
@@ -1412,6 +1472,7 @@ void drawShaderN(lua_State* L, const V& self, const V* a) {
     }
     sendV(L, sh, "shadow", boolV(hasShadow));
     if (truthy(sendArg)) sendV(L, sh, svalue(&shaderName), sendArg);
+    }
 
     gfx_setShader(sh);
     if (truthy(otherObj)) {
@@ -1466,6 +1527,11 @@ void dsh(lua_State* L, const V& obj, int shader, const V& shadowH = nilV(), cons
 }
 // obj:draw(arg)
 void drawObj(lua_State* L, const V& obj, const V* arg = NULL) {
+    V f = get(L, obj, K_DRAW);
+    if (isNative(f, w_sprite_draw)) {
+        spriteDrawN(L, obj, arg ? *arg : nilV());
+        return;
+    }
     callMethod(L, obj, K_DRAW, arg, arg ? 1 : 0, 0);
 }
 inline V child(lua_State* L, const V& self, int k) { return get(L, get(L, self, K_CHILDREN), k); }
@@ -1854,6 +1920,16 @@ void callRef(lua_State* L, int ref, const V* args, int n) {
 void setColorDarken(lua_State* L, const V* args) {
     lua_checkstack(L, 5);
     lua_getglobal(L, "darken");
+    if (sameRef(L, *(L->top - 1), S.darkenRef) && ttistable(&args[0]) && ttisnumber(&args[1])) {
+        // darken(colour, percent, true): colour[1..3]*(1-percent), colour[4]
+        L->top--;
+        double p = nvalue(&args[1]);
+        for (int i = 1; i <= 3; ++i) lua_pushnumber(L, toNum(L, getI(L, args[0], i), K_COLOUR) * (1 - p));
+        push(L, getI(L, args[0], 4));
+        gfx_setColorAt(L, lua_gettop(L) - 3);
+        L->top -= 4;
+        return;
+    }
     for (int i = 0; i < 3; ++i) push(L, args[i]);
     lua_call(L, 3, 4);
     gfx_setColorAt(L, lua_gettop(L) - 3);
@@ -1882,6 +1958,7 @@ void uiCall(lua_State* L, const V& obj, int k) {
     if (k == K_DRAW_CHILDREN && isNative(f, w_ui_draw_children)) { uiDrawChildrenN(L, obj); return; }
     if (k == K_DRAW && sameRef(L, f, S.uiDrawRef)) return;   // UIElement:draw does nothing
     if (k == K_DRAW && isNative(f, w_card_draw)) { cardDrawN(L, obj, nilV()); return; }
+    if (k == K_DRAW && isNative(f, w_sprite_draw)) { spriteDrawN(L, obj, nilV()); return; }
     lua_checkstack(L, 2);
     push(L, f);
     push(L, obj);
@@ -2214,6 +2291,163 @@ int w_uibox_draw(lua_State* L) {
     return 0;
 }
 
+// Sprite:draw(overlay)
+void spriteDrawN(lua_State* L, const V& self, const V& overlay) {
+    if (!truthy(get(L, get(L, self, K_STATES), K_VISIBLE))) return;
+    V steps = get(L, self, K_DRAW_STEPS);
+    if (truthy(steps)) {
+        for (int i = 1;; ++i) {   // ipairs(self.draw_steps)
+            V v = getI(L, get(L, self, K_DRAW_STEPS), i);
+            if (ttisnil(&v)) break;
+            lua_checkstack(L, 1);
+            push(L, v);
+            V send = get(L, v, K_STEP_SEND);
+            V a[11] = {get(L, v, K_STEP_SHADER), get(L, v, K_SHADOW_HEIGHT), send, get(L, v, K_STEP_NO_TILT),
+                       get(L, v, K_STEP_OTHER), get(L, v, K_MS), get(L, v, K_MR), get(L, v, K_MX), get(L, v, K_MY),
+                       boolV(truthy(send)), nilV()};
+            drawShaderOn(L, self, a);
+            L->top--;
+        }
+    } else {
+        V f = get(L, self, K_DRAW_SELF);
+        if (isNative(f, w_draw_self)) drawSelfN(L, self, overlay);
+        else callMethod(L, self, K_DRAW_SELF, &overlay, 1, 0);
+    }
+    drawHashN(L, self);
+    V ch = get(L, self, K_CHILDREN);
+    lua_checkstack(L, 4);
+    push(L, ch);
+    lua_pushnil(L);
+    while (lua_next(L, -2)) {
+        V k = *(L->top - 2), v = *(L->top - 1);
+        if (!isStr(k, K_H_POPUP)) {
+            V f = get(L, v, K_DRAW);
+            if (isNative(f, w_sprite_draw)) spriteDrawN(L, v, nilV());
+            else callMethod(L, v, K_DRAW, NULL, 0, 0);
+        }
+        L->top--;
+    }
+    L->top--;
+    drawHashN(L, self);
+    boundingRectN(L, self);
+}
+int w_sprite_draw(lua_State* L) {
+    checkState(L);
+    spriteDrawN(L, arg(L, 1), arg(L, 2));
+    return 0;
+}
+
+// DynaText:draw() (engine/text.lua): animated text (the score, chips and
+// mult, popups), drawn letter by letter.
+V atKey(lua_State* L, const V& t, const V& key) {
+    if (ttisnumber(&key)) {
+        double d = nvalue(&key);
+        int i = (int)d;
+        if ((double)i == d) return getI(L, t, i);
+    }
+    return getAny(L, t, key);
+}
+void dynaTranslateN(lua_State* L, const V& self, double fs, double tz) {
+    V str = atKey(L, get(L, self, K_STRINGS), get(L, self, K_FOCUSED_STRING));
+    V to = get(L, self, K_TEXT_OFFSET_LC);
+    gfx_translate(L, num(L, str, K_W_OFFSET) + num(L, to, K_X) * fs / tz, num(L, str, K_H_OFFSET) + num(L, to, K_Y) * fs / tz);
+    V sp = get(L, get(L, self, K_CONFIG), K_SPACING);
+    if (truthy(sp)) gfx_translate(L, toNum(L, sp, K_SPACING) * fs / tz, 0);
+}
+void dynaDrawN(lua_State* L, const V& self) {
+    {
+        V pe = get(L, get(L, self, K_CHILDREN), K_PARTICLE_EFFECT);
+        if (truthy(pe)) drawObj(L, pe);
+    }
+    V Gt = globalG(L);
+    double tz = num(L, Gt, K_TILESIZE);
+    double fs = num(L, get(L, self, K_FONT), K_FONTSCALE);
+    double scale = num(L, self, K_SCALE);
+    if (truthy(get(L, self, K_SHADOW))) {
+        callPrepDraw(L, self, 1, nilV(), nilV());
+        dynaTranslateN(L, self, fs, tz);
+        V cfg = get(L, self, K_CONFIG);
+        V sc = get(L, cfg, K_SHADOW_COLOUR);
+        if (truthy(sc)) setColorV(L, sc);
+        else setColor4(L, 0, 0, 0, 0.3 * toNum(L, getI(L, getI(L, get(L, self, K_COLOURS), 1), 4), K_COLOURS));
+        V sp = get(L, self, K_SHADOW_PARRALLAX);
+        for (int k = 1;; ++k) {
+            V letters = get(L, atKey(L, get(L, self, K_STRINGS), get(L, self, K_FOCUSED_STRING)), K_LETTERS);
+            V letter = getI(L, letters, k);
+            if (ttisnil(&letter)) break;
+            lua_checkstack(L, 1);
+            push(L, letter);
+            V mct = get(L, get(L, self, K_CONFIG), K_MIN_CYCLE_TIME);
+            double rp = (ttisnumber(&mct) && nvalue(&mct) == 0) ? 1 : num(L, letter, K_POP_IN);
+            V dims = get(L, letter, K_DIMS), off = get(L, letter, K_OFFSET);
+            V lr = get(L, letter, K_R);
+            double dx = num(L, dims, K_X), dy = num(L, dims, K_Y);
+            V a[9] = {get(L, letter, K_LETTER),
+                      numV(0.5 * (dx - num(L, off, K_X)) * fs / tz - num(L, sp, K_X) * scale / (tz)),
+                      numV(0.5 * (dy) * fs / tz - num(L, sp, K_Y) * scale / (tz)),
+                      truthy(lr) ? lr : numV(0),
+                      numV(rp * scale * fs / tz), numV(rp * scale * fs / tz),
+                      numV(0.5 * dx / scale), numV(0.5 * dy / scale), nilV()};
+            callRef(L, S.gDrawRef, a, 8);
+            gfx_translate(L, dx * fs / tz, 0);
+            L->top--;
+        }
+        gfx_pop(L);
+    }
+    callPrepDraw(L, self, 1, nilV(), nilV());
+    dynaTranslateN(L, self, fs, tz);
+    V sn = tableField(L, get(L, self, K_ARGS), K_DRAW_SHADOW_NORM);
+    {
+        V sp = get(L, self, K_SHADOW_PARRALLAX);
+        double spx = num(L, sp, K_X), spy = num(L, sp, K_Y);
+        double nx = spx / sqrt(spy * spy + spx * spx) * fs / tz;
+        double ny = spy / sqrt(spy * spy + spx * spx) * fs / tz;
+        setN(L, sn, K_Y, ny);   // a multiple assignment: the last target first
+        setN(L, sn, K_X, nx);
+    }
+    for (int k = 1;; ++k) {
+        V letters = get(L, atKey(L, get(L, self, K_STRINGS), get(L, self, K_FOCUSED_STRING)), K_LETTERS);
+        V letter = getI(L, letters, k);
+        if (ttisnil(&letter)) break;
+        lua_checkstack(L, 1);
+        push(L, letter);
+        V mct = get(L, get(L, self, K_CONFIG), K_MIN_CYCLE_TIME);
+        double rp = (ttisnumber(&mct) && nvalue(&mct) == 0) ? 1 : num(L, letter, K_POP_IN);
+        V c = get(L, letter, K_PREFIX);
+        if (!truthy(c)) c = get(L, letter, K_SUFFIX);
+        if (!truthy(c)) c = get(L, letter, K_COLOUR);
+        if (!truthy(c)) {
+            V cols = get(L, self, K_COLOURS);
+            int n = ttistable(&cols) ? luaH_getn(hvalue(&cols)) : 0;
+            if (n == 0) luaL_error(L, "attempt to perform 'n%%0'");
+            c = getI(L, cols, k - (int)floor((double)k / n) * n + 1);
+        }
+        setColorV(L, c);
+        V dims = get(L, letter, K_DIMS), off = get(L, letter, K_OFFSET);
+        V lr = get(L, letter, K_R);
+        double dx = num(L, dims, K_X), dy = num(L, dims, K_Y);
+        double ls = num(L, letter, K_SCALE);
+        V snv = get(L, get(L, self, K_ARGS), K_DRAW_SHADOW_NORM);
+        V a[8] = {get(L, letter, K_LETTER),
+                  numV(0.5 * (dx - num(L, off, K_X)) * fs / tz + num(L, snv, K_X)),
+                  numV(0.5 * (dy - num(L, off, K_Y)) * fs / tz + num(L, snv, K_Y)),
+                  truthy(lr) ? lr : numV(0),
+                  numV(rp * ls * scale * fs / tz), numV(rp * ls * scale * fs / tz),
+                  numV(0.5 * dx / (scale)), numV(0.5 * dy / (scale))};
+        callRef(L, S.gDrawRef, a, 8);
+        gfx_translate(L, dx * fs / tz, 0);
+        L->top--;
+    }
+    gfx_pop(L);
+    drawHashN(L, self);
+    boundingRectN(L, self);
+}
+int w_dyna_draw(lua_State* L) {
+    checkState(L);
+    dynaDrawN(L, arg(L, 1));
+    return 0;
+}
+
 int w_draw_shader(lua_State* L) {
     checkState(L);
     V a[11];
@@ -2244,6 +2478,7 @@ void initState(lua_State* L) {
     S.alignRef = S.drawShaderRef = S.drawSelfRef = S.getPosPixelRef = LUA_NOREF;
     S.getImageDimsRef = S.boundingRectRef = S.drawHashRef = LUA_NOREF;
     S.uiDrawSelfRef = S.uiRectRef = S.uiDrawRef = S.gPolygonRef = S.gRectangleRef = S.gDrawRef = S.gLineWidthRef = LUA_NOREF;
+    S.darkenRef = LUA_NOREF;
     S.g = G(L);
 }
 
@@ -2302,6 +2537,8 @@ int w_nativeSprite(lua_State* L) {
     lua_setfield(L, -2, "draw_self");
     lua_pushcfunction(L, w_draw_from);
     lua_setfield(L, -2, "draw_from");
+    lua_pushcfunction(L, w_sprite_draw);
+    lua_setfield(L, -2, "draw");
     return 1;
 }
 
@@ -2328,6 +2565,24 @@ int w_nativeUI(lua_State* L) {
     lua_setfield(L, -2, "draw_children");
     lua_pushcfunction(L, w_ui_rect);
     lua_setfield(L, -2, "draw_pixellated_rect");
+    return 1;
+}
+
+// love._b360_nativeDarken(darken): the game's, done natively when the UI
+// drawing darkens a colour (while it is still the global one).
+int w_nativeDarken(lua_State* L) {
+    luaL_checktype(L, 1, LUA_TFUNCTION);
+    initState(L);
+    S.darkenRef = refOf(L, 1, S.darkenRef);
+    return 0;
+}
+
+// love._b360_nativeDynaText(love.graphics.draw): the native DynaText:draw.
+int w_nativeDynaText(lua_State* L) {
+    luaL_checktype(L, 1, LUA_TFUNCTION);
+    initState(L);
+    if (S.gDrawRef == LUA_NOREF) S.gDrawRef = refOf(L, 1, S.gDrawRef);
+    lua_pushcfunction(L, w_dyna_draw);
     return 1;
 }
 
@@ -2363,6 +2618,10 @@ void open_move(lua_State* L) {
     lua_setfield(L, -2, "_b360_nativeCardDraw");
     lua_pushcfunction(L, w_nativeUI);
     lua_setfield(L, -2, "_b360_nativeUI");
+    lua_pushcfunction(L, w_nativeDynaText);
+    lua_setfield(L, -2, "_b360_nativeDynaText");
+    lua_pushcfunction(L, w_nativeDarken);
+    lua_setfield(L, -2, "_b360_nativeDarken");
     lua_pop(L, 1);
 }
 

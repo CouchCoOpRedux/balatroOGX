@@ -1410,6 +1410,15 @@ function check_native_move(with_mods)
 			native_ui = nil
 		end
 	end
+	if native_dynatext and (with_mods or DynaText.draw ~= native_dynatext.f) then
+		print("[b360] text drawing: the game's own (" .. (with_mods and "mods loaded" or "DynaText.draw was replaced") .. ")")
+		for _, v in pairs(_G) do
+			if type(v) == "table" and rawget(v, "__index") == v and rawget(v, "draw") == native_dynatext.f then
+				rawset(v, "draw", native_dynatext.orig)
+			end
+		end
+		native_dynatext = nil
+	end
 	if native_card_draw and (with_mods or Card.draw ~= native_card_draw.f) then
 		print("[b360] card drawing: the game's own (" .. (with_mods and "mods loaded" or "Card.draw was replaced") .. ")")
 		if Card.draw == native_card_draw.f then Card.draw = native_card_draw.orig end
@@ -1549,6 +1558,25 @@ do
 	end
 end
 
+-- DynaText:draw (engine/text.lua): animated text (the score, chips and
+-- mult, popups), letter by letter, in C++ for the one it was written from.
+-- B360_NATIVE_DRAW = false keeps the game's.
+local DYNATEXT_DRAW_FNV = 2051894574
+local native_dynatext
+hooks["engine/text"] = function()
+	local native = love._b360_nativeDynaText
+	if not native or config().B360_NATIVE_DRAW == false or type(DynaText) ~= "table" or type(bit) ~= "table" then return end
+	local src = game_source("engine/text.lua") or ""
+	local a = src:find("function DynaText:draw()", 1, true)
+	if not a or fnv1a(src:sub(a)) ~= DYNATEXT_DRAW_FNV then
+		print("[b360] text drawing: the game's own (engine/text.lua isn't the one this runtime knows)")
+		return
+	end
+	native_dynatext = {f = native(love.graphics.draw), orig = DynaText.draw}
+	DynaText.draw = native_dynatext.f
+	print("[b360] text drawing: native")
+end
+
 -- Card:draw (card.lua): which of a card's layers, editions, seals and
 -- stickers to draw, in C++ for the one it was written from; each layer goes
 -- through draw_shader as before. B360_NATIVE_DRAW = false keeps the game's.
@@ -1572,7 +1600,7 @@ end
 -- prep_draw (functions/misc_functions.lua: the transform for drawing each
 -- card, text and UI element) in C++ (l_move.cpp), for the one it was written
 -- from. B360_NATIVE_MOVE = false keeps the game's.
-local PREP_DRAW_FNV = 527899493
+local PREP_DRAW_FNV, DARKEN_FNV = 527899493, 2459221022
 hooks["functions/misc_functions"] = function()
 	local native = love._b360_nativePrepDraw
 	if not native or config().B360_NATIVE_MOVE == false or type(prep_draw) ~= "function" or type(bit) ~= "table" then
@@ -1587,6 +1615,11 @@ hooks["functions/misc_functions"] = function()
 	end
 	prep_draw = native()
 	print("[b360] prep_draw: native")
+	local da = misc:find("function darken(colour, percent, no_tab)", 1, true)
+	local dz = da and misc:find("function adjust_alpha(", da, true)
+	if love._b360_nativeDarken and dz and fnv1a(misc:sub(da, dz - 1)) == DARKEN_FNV then
+		love._b360_nativeDarken(darken)
+	end
 	a = misc:find("function add_to_drawhash(obj)", 1, true)
 	z = a and misc:find("function mix_colours(", a, true)
 	if love._b360_nativeDrawHash and a and z and fnv1a(misc:sub(a, z - 1)) == DRAWHASH_FNV then

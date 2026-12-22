@@ -25,6 +25,7 @@
 #include "../device.h"
 #include "nv2a_hw.h"
 #include "nv2a_effects.h"
+#include "nv2a_fastmath.h"
 #include "../shader_translate.h"
 #include "../../platform/platform.h"
 

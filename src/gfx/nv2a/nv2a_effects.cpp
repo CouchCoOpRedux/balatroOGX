@@ -5,6 +5,8 @@
 
 #include <math.h>
 
+#include "nv2a_fastmath.h"
+
 namespace gfx {
 namespace nv2afx {
 
