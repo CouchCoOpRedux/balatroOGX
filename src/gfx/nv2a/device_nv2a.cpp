@@ -1384,6 +1384,7 @@ private:
     static const int kPalSlots = 8;
     u32 swzX[256], swzY[256];
     bool swzReady;
+    std::vector<u8> swzScratch;
 
     void makeSwizzle() {
         for (u32 i = 0; i < 256; ++i) {
@@ -1473,7 +1474,11 @@ private:
         }
         FieldTex& e = fieldTex[best];
         if (!swzReady) makeSwizzle();
-        u8* m = e.tex->mem;
+        // Texture memory is write-combined: fast written in order, slow in
+        // the swizzle's scattered order. So the frame is swizzled in normal
+        // (cached) memory and copied across in one pass.
+        if (swzScratch.size() != 256 * 256) swzScratch.resize(256 * 256);
+        u8* m = &swzScratch[0];
         const int n = kFieldSize;
         for (int y = 0; y < 256; ++y) {
             const u8* row = f + (size_t)(y < n ? y : n - 1) * n;
@@ -1482,6 +1487,7 @@ private:
             u8 edge = row[n - 1];
             for (int x = n; x < 256; ++x) m[swzX[x] | sy] = edge;
         }
+        memcpy(e.tex->mem, m, 256 * 256);
         e.frame = frame;
         e.used = frameNo;
         e.tex->palette = palette;

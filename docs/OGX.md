@@ -429,6 +429,16 @@ of renderer CPU time):
   builds; valgrind over 2500 frames of the coverage run: all drawing native
   13.5% fewer instructions than all in Lua (cards alone: 6.9%).
 
+Stage 10b: the 10a console log showed the background at a steady 3.5 ms
+(the 11 ms stretches gone) and UI drawing barely faster on the console
+(12 ms calm, 20 ms scoring) though 7% fewer instructions on the PC: the
+console seems bound by memory (touching many scattered Lua tables), not by
+interpreting. Texture memory is write-combined, so the swizzled field frame
+is now built in cached memory and copied in one sequential pass. The
+sampling profiler (B360_PROFILE) is on by default with the [perf] log on
+the Xbox in this build, to see on the hardware where update and drawing
+time goes.
+
 Not redone yet: the largest
 remaining Lua cost in drawing is the UI (UIElement:draw_self and text),
 then the per-frame update.

@@ -146,8 +146,12 @@ end
 -- Optional performance overlay / logging, for testing on hardware.
 local function install_perf_tools(cfg)
 	local log_perf = cfg.B360_LOG_PERF or cfg.B360_PROFILE or cfg.B360_LOG_MEMORY
-	if cfg.B360_PROFILE and love.graphics._b360_startProfiler then
-		love.graphics._b360_startProfiler(1, type(cfg.B360_PROFILE) == "number" and cfg.B360_PROFILE or 30)
+	-- (The sampling profiler is on in this measurement build whenever the
+	-- [perf] log is, on the Xbox; B360_PROFILE = false turns it off.)
+	local profile = cfg.B360_PROFILE
+	if profile == nil and cfg.B360_LOG_PERF and on_ogx() then profile = 30 end
+	if profile and love.graphics._b360_startProfiler then
+		love.graphics._b360_startProfiler(1, type(profile) == "number" and profile or 30)
 	end
 	-- (On in this measurement build whenever the [perf] log is.)
 	local gpu_profile = cfg.B360_GPU_PROFILE
